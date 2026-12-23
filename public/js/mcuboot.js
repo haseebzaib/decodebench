@@ -1,6 +1,7 @@
 // MCUboot firmware images: header, TLV records, hash, signature and slot trailer. No DOM in here.
 // Source: docs/design.md, boot/bootutil/include/bootutil/image.h and scripts/imgtool of the MCUboot project.
 import { EXAMPLES } from './mcuboot-keys.js';
+import { readHex } from './bytes.js';
 export const MAGIC = 0x96f3b83d;
 export const FLAGS = { 0x1: 'position independent (not supported)', 0x4: 'encrypted with AES-128', 0x8: 'encrypted with AES-256', 0x10: 'not bootable on its own', 0x20: 'copied to RAM before it runs', 0x100: 'built for a fixed flash address', 0x200: 'compressed with LZMA1', 0x400: 'compressed with LZMA2', 0x800: 'compressed with the Arm Thumb filter' };
 export const TLVS = {
@@ -16,18 +17,33 @@ const versionAt = (d, i) => `${d.getUint8(i)}.${d.getUint8(i + 1)}.${d.getUint16
 export const size = n => (n < 1024 ? `${n} bytes` : `${(n / 1024).toFixed(1)} KB (${n} bytes)`);
 
 /* ---------- files ---------- */
-export function fromHex(text) { // Intel HEX to pieces of memory
-  const parts = []; let base = 0, cur = null, n = 0, end = false;
+// Intel HEX to pieces of memory. A HEX file decides where bytes are written, so every record must follow the format.
+const SHAPE = { 1: ['end', 0], 2: ['extended segment address', 2], 3: ['start segment address', 4], 4: ['extended linear address', 2], 5: ['start linear address', 4] };
+export function fromHex(text) {
+  const recs = []; let base = 0, segment = false, n = 0, end = 0;
   for (const raw of text.split(/\r\n|\r|\n/)) {
-    n++; const l = raw.trim(); if (!l) continue; if (!/^:[0-9a-f]{10,}$/i.test(l) || l.length % 2 === 0) throw new Error(`Line ${n} is not a line of an Intel HEX file.`);
-    const b = Uint8Array.from(l.slice(1).match(/../g), x => parseInt(x, 16)); if (b.length !== b[0] + 5) throw new Error(`Line ${n} of the HEX file has a wrong length.`); if (b.reduce((a, x) => a + x, 0) & 255) throw new Error(`Line ${n} of the HEX file has a wrong checksum, so the file is damaged.`);
-    const a = (b[1] << 8) | b[2], data = b.subarray(4, -1);
-    if (b[3] === 0) { const at = base + a; if (!cur || cur.end !== at) { cur = { start: at, end: at, chunks: [] }; parts.push(cur); } cur.chunks.push(data); cur.end += data.length; }
-    else if (b[3] === 1) { end = true; break; } else if (b[3] === 2) base = ((data[0] << 8) | data[1]) * 16; else if (b[3] === 4) base = ((data[0] << 8) | data[1]) * 65536;
+    n++; const l = raw.trim(), bad = why => { throw new Error(`Line ${n} of the HEX file ${why}.`); }; if (!l) continue;
+    if (end) bad(`comes after the end record on line ${end}. Two HEX files may have been joined; use a merge tool such as mergehex or srec_cat instead`);
+    if (!/^:[0-9a-f]{10,}$/i.test(l) || l.length % 2 === 0) bad('is not a record of the Intel HEX format');
+    const b = Uint8Array.from(l.slice(1).match(/../g), x => parseInt(x, 16)); if (b.length !== b[0] + 5) bad('has a wrong length'); if (b.reduce((a, x) => a + x, 0) & 255) bad('has a wrong checksum, so the file is damaged');
+    const a = (b[1] << 8) | b[2], data = b.subarray(4, -1), type = b[3];
+    if (type === 0) {
+      if (segment && a + data.length > 65536) { const k = 65536 - a; recs.push({ at: base + a, data: data.subarray(0, k), n }, { at: base, data: data.subarray(k), n }); } // wraps inside its segment
+      else { if (base + a + data.length > 2 ** 32) bad('goes past the last 32-bit address'); if (data.length) recs.push({ at: base + a, data, n }); }
+      continue;
+    }
+    const s = SHAPE[type]; if (!s) bad(`has the unknown record type ${b[3].toString(16).toUpperCase().padStart(2, '0')}`);
+    if (data.length !== s[1]) bad(`is an ${s[0]} record with ${data.length} data byte${data.length === 1 ? '' : 's'} instead of ${s[1]}`); if (a !== 0) bad(`is an ${s[0]} record with an address that is not 0`);
+    if (type === 1) end = n; else if (type === 2) { base = ((data[0] << 8) | data[1]) * 16; segment = true; } else if (type === 4) { base = ((data[0] << 8) | data[1]) * 65536; segment = false; }
   }
   if (!end) throw new Error('The HEX file has no end record, so it is cut off.');
-  parts.sort((x, y) => x.start - y.start); const out = []; for (const p of parts) { const last = out[out.length - 1]; if (last && last.end === p.start) { last.chunks.push(...p.chunks); last.end = p.end; } else out.push(p); }
-  return out.map(p => { const b = new Uint8Array(p.end - p.start); let i = 0; for (const c of p.chunks) { b.set(c, i); i += c.length; } return { start: p.start, bytes: b }; });
+  const out = []; for (const r of [...recs].sort((x, y) => x.at - y.at)) { const last = out[out.length - 1], stop = r.at + r.data.length; if (last && r.at <= last.end) last.end = Math.max(last.end, stop); else out.push({ start: r.at, end: stop }); }
+  for (const p of out) { p.bytes = new Uint8Array(p.end - p.start); p.line = new Uint32Array(p.end - p.start); }
+  for (const r of recs) {
+    let lo = 0, hi = out.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (out[m].start <= r.at) lo = m; else hi = m - 1; } const p = out[lo], o = r.at - p.start;
+    for (let i = 0; i < r.data.length; i++) { if (p.line[o + i] && p.bytes[o + i] !== r.data[i]) throw new Error(`Lines ${p.line[o + i]} and ${r.n} of the HEX file write different bytes to the same address, ${h32(r.at + i)} (${hex([p.bytes[o + i]])} and ${hex([r.data[i]])}). It is not clear which one is meant.`); p.bytes[o + i] = r.data[i]; p.line[o + i] = r.n; }
+  }
+  return out.map(p => ({ start: p.start, bytes: p.bytes }));
 }
 export const hasMagic = b => b.length >= 4 && view(b).getUint32(0, true) === MAGIC;
 // Says what a file is if it has no MCUboot image in it
@@ -35,7 +51,7 @@ function whatIsIt(b) {
   const d = b.length >= 8 ? view(b) : null, first = d ? d.getUint32(0, true) : 0;
   if (!d) return ['The file is too short', 'An MCUboot image has a header of at least 32 bytes.', []];
   if (first === 0x96f3b83c) return ['This is an image for a very old MCUboot', 'It has the header of version 1, which current versions do not accept.', ['Sign the firmware again with a current imgtool.']];
-  if (d.getUint32(0) === MAGIC) return ['The image is big-endian', 'The header is stored with the high byte first. This tool reads little-endian images only.', []];
+  if (d.getUint32(0) === MAGIC) return ['The image is big-endian', 'The header is stored with the high byte first. This tool reads little-endian images only.', ['If this is a dump of 32-bit words, for example from nrfjprog, read the memory again byte by byte.']];
   if (b[0] === 0x50 && b[1] === 0x4b) return ['This is a ZIP file', 'Update packages such as dfu_application.zip contain the image.', ['Unpack it, then load the .bin file from inside.']];
   if (b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46) return ['This is an ELF file', 'It is the output of the linker, not a signed image.', ['Load the signed file, for example zephyr.signed.bin.']];
   if (b.every(x => x === 255)) return ['The memory is erased', 'Every byte is FF, so there is no image in it.', []];
@@ -136,7 +152,10 @@ export async function decodeImage(input, keyText = '') {
   if (typeof input === 'string') {
     const t = input.trim();
     if (/^:[0-9a-f]{8}/i.test(t)) { try { parts = fromHex(t); kind = 'hex'; } catch (e) { return { ok: false, message: e.message }; } }
-    else { const h = t.split(/\r\n|\r|\n/).map(l => l.replace(/^\s*(?:0x)?[0-9a-f]{4,8}(?::\s*|\s{1,4})(?=(?:[0-9a-f]{2,8}[\s-]+){3})/i, '').replace(/\s{2,}[|].*$|\s{2,}\S*[^0-9a-f\s]\S*.*$/i, '')).join(' ').replace(/0x|[\s,]/gi, ''); if (!/^[0-9a-f]{64,}$/i.test(h) || h.length % 2) return { ok: false, message: 'Load the signed .bin or .hex file, or paste a hex dump of its beginning.' }; parts = [{ start: null, bytes: Uint8Array.from(h.match(/../g), x => parseInt(x, 16)) }]; kind = 'dump'; }
+    else {
+      const h = readHex(t); if (h?.bad) return { ok: false, message: h.bad }; if (!h?.bytes || h.bytes.length < 4) return { ok: false, message: 'Load the signed .bin or .hex file, or paste a hex dump of its beginning.' };
+      if (h.gap) return { ok: false, message: `The addresses of the dump jump at line ${h.gap}, so a part is missing. Paste the dump without gaps.` }; parts = [{ start: null, bytes: h.bytes }]; kind = 'dump';
+    }
   } else if (input[0] === 58 && /^:[0-9a-f]{8}/i.test(new TextDecoder().decode(input.subarray(0, 12)))) { try { parts = fromHex(new TextDecoder().decode(input)); kind = 'hex'; } catch (e) { return { ok: false, message: e.message }; } }
   else parts = [{ start: null, bytes: input }];
   const images = [], trailers = [];
@@ -144,7 +163,11 @@ export async function decodeImage(input, keyText = '') {
     let i = 0; while (i + 32 <= bytes.length) { if (bytes[i] === 0x3d && view(bytes).getUint32(i, true) === MAGIC && (i === 0 || (view(bytes).getUint16(i + 8, true) >= 32 && view(bytes).getUint32(i + 28, true) === 0))) { const o = await readImage(bytes, i, start, key); images.push(o); i += Math.max(4, o.total ? (o.total + 3) & ~3 : 4); } else i += 4; }
     const t = readTrailer(bytes); if (t) trailers.push(t);
   }
+  // The beginning of an image, with less than a header after it
+  const piece = parts.find(({ bytes: b }) => { for (let i = Math.max(0, (b.length - 28) & ~3); i + 4 <= b.length; i += 4) if (view(b).getUint32(i, true) === MAGIC && b.length - i < 32) return true; return false; });
+  if (piece && !images.length) { const b = piece.bytes, i = [...b.keys()].find(k => k % 4 === 0 && k + 4 <= b.length && view(b).getUint32(k, true) === MAGIC); summary.push({ level: 'bad', title: 'The header is cut off', text: `The magic number of MCUboot is there, but only ${b.length - i} bytes follow from its start. A header has at least 32 bytes.`, checks: ['Load the whole signed file.'] }); }
   if (key?.error) summary.push({ level: 'warn', title: 'The public key was not used', text: key.error, checks: [] });
+  if (!images.length && piece) return { ok: true, images, trailers, summary, kind };
   if (!images.length) { const [title, text, checks] = whatIsIt(parts[0]?.bytes || new Uint8Array()); return { ok: true, images, trailers, summary: [{ level: 'bad', title, text, checks }, ...summary], kind }; }
   for (const [n, o] of images.entries()) {
     const bad = o.problems.some(x => x.level === 'bad' && x.title !== 'Signed with a public example key'), who = images.length > 1 ? `Image ${n + 1}: ` : '', sig = o.signature === true ? (key && !key.error ? 'The signature is valid for your key.' : 'The signature is valid.') : o.sigs?.length && o.signature === undefined && !o.encrypted ? 'The signature was not checked, because that needs your public key.' : '';

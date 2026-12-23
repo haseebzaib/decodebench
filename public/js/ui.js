@@ -51,7 +51,8 @@ export function setup({ samples = {}, onChange, binary, key, max = 5e6 }) {
     const refuse = why => { clearTimeout(timer); bytes = null; box.value = ''; bar.hidden = false; $('#bar-title').textContent = file.name; onChange(null); out.replaceChildren(h('p', { class: 'err' }, why)); };
     if (file.size > max) { refuse(`This file is larger than ${max / 1e6} MB. Load only the part you need.`); return; }
     const data = new Uint8Array(await file.arrayBuffer());
-    if (data.length && binary && binary(data)) { bytes = data; box.value = label(file.name, data.length); } else { bytes = null; box.value = new TextDecoder().decode(data); }
+    const wide = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff) ? data.filter(x => !x).length > data.length * .4 : false; // text saved by PowerShell
+    if (data.length && !wide && binary && binary(data)) { bytes = data; box.value = label(file.name, data.length); } else { bytes = null; box.value = new TextDecoder(!wide ? 'utf-8' : data[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(data); }
     if (!bytes && !box.value.trim()) { refuse('This file is empty.'); return; }
     typed();
   };

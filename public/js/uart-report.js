@@ -2,18 +2,22 @@
 import { FORMATS, guess } from './uart.js';
 import { fromEdges, nearest } from './uart-edges.js';
 import { decodeModbus } from './modbus.js';
+import { readHex } from './bytes.js';
 // Characters that Windows shows for the bytes 80 to 9F
 const CP1252 = '\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178';
 const UNIT = { n: 1e-9, u: 1e-6, '\u00b5': 1e-6, '\u03bc': 1e-6, m: 1e-3 };
-export function readInput(input) {
+// as: 'hex' or 'text' if the user chose it, otherwise it is recognised
+export function readInput(input, as = 'auto') {
+  if (input instanceof Uint8Array) return { bytes: input, how: 'file' };
   const t = input.trim(); if (!t) return { error: 'Nothing to decode.' };
+  if (as !== 'text') {
   const lines = t.split(/\r\n|\r|\n/), ev = lines.map(l => l.match(/^\s*(-?\d+(?:\.\d+)?(?:e-?\d+)?)\s*[,;\t ]\s*([01])\s*$/i)).filter(Boolean);
   if (ev.length >= 3 && ev.length >= lines.length - 3 && ev.some(m => /[.e]/i.test(m[1]))) return { edges: ev.map(m => [+m[1], +m[2]]) };
   const one = t.match(/^(\d+(?:\.\d+)?)\s*(ns|us|\u00b5s|\u03bcs|ms)$/i); if (one && +one[1] > 0) return { pulse: +one[1] * UNIT[one[2][0].toLowerCase()] };
-  // Hex, also with 0x, \x, brackets, or the offsets and text column of a hex dump
-  const plain = lines.map(l => l.replace(/^\s*(?:0x)?[0-9a-f]{4,8}(?::\s*|\s{1,4})(?=(?:[0-9a-f]{2}[\s-]+){4})/i, '').replace(/\s{2,}[|].*$|\s{3,}\S.*$/, '')).join(' ').trim();
-  const body = plain.replace(/0x|\\x/gi, ' ').replace(/[\s,;:[\]<>{}-]+/g, ' ').trim();
-  if (/^(?:[0-9a-f]{2} ?)+$/i.test(body) && (/0x|\\x/i.test(plain) || / /.test(body) || body.length > 6)) return { bytes: Uint8Array.from(body.replace(/ /g, '').match(/../g), x => parseInt(x, 16)), how: 'hex' };
+    const h = readHex(input);
+    if (h?.bytes) return { bytes: h.bytes, how: 'hex', left: h.left, gap: h.gap };
+    if (h?.bad || as === 'hex') return { error: h?.bad || 'This is not a list of hex bytes.', hex: true };
+  }
   if (t.includes('\ufffd')) return { error: 'This text contains the replacement character \ufffd. The terminal has already lost the original bytes, so nothing can be worked out from it.', lost: true };
   const b = []; for (const ch of input) { const c = ch.codePointAt(0), k = CP1252.indexOf(ch); if (c < 256) b.push(c); else if (k >= 0) b.push(128 + k); else return { error: `The character "${ch}" is not a single byte, so the original bytes are not known.`, lost: true }; }
   return { bytes: Uint8Array.from(b), how: 'text' };
@@ -22,9 +26,9 @@ const n = b => String(b).replace(/\B(?=(\d{3})+$)/g, '\u00a0'), or = l => l.join
 const settings = f => `${FORMATS[f][0]} data bits, ${PARITY[FORMATS[f][1]]} parity, 1 stop bit`;
 const HEX = 'Copy the bytes as hex instead. Many terminals have a hex view, for example RealTerm, CoolTerm and HTerm.';
 const CRYSTALS = [8, 12, 16, 20, 24, 25, 26, 40];
-export function decodeUart(input, rate = 115200, rx = '8N1') {
-  const src = readInput(input), summary = [], add = (level, title, text, checks = []) => summary.push({ level, title, text, checks });
-  if (src.error) return { ok: false, message: src.error, checks: src.lost ? [HEX] : [] };
+export function decodeUart(input, rate = 115200, rx = '8N1', as = 'auto') {
+  const src = readInput(input, as), summary = [], add = (level, title, text, checks = []) => summary.push({ level, title, text, checks });
+  if (src.error) return { ok: false, message: src.error, checks: src.lost ? [HEX] : src.hex ? ['Correct it, or copy the bytes again.', 'If this is text and not hex, choose "Text" as the input.'] : [] };
   if (src.pulse !== undefined) {
     const baud = 1 / src.pulse, near = nearest(baud), off = Math.abs(baud / near - 1) * 100;
     add('info', off < 4 ? `Probably ${n(near)} baud` : `${n(Math.round(baud))} baud is not a usual rate`, `If one bit lasts ${+(src.pulse * 1e6).toPrecision(4)} \u00b5s, the rate is ${n(Math.round(baud))} baud. The nearest usual rate is ${n(near)}, ${off.toFixed(1)}% away.`, ['Use the shortest pulse of a longer message. Any other pulse can be several bits long.', 'A capital "U" (0x55) changes the level on every bit, so it is the best character to send for this.']);
@@ -32,10 +36,12 @@ export function decodeUart(input, rate = 115200, rx = '8N1') {
   }
   if (src.edges) return edgeReport(fromEdges(src.edges), summary, add);
   const b = src.bytes, base = { ok: true, summary, bytes: b, how: src.how, kind: 'bytes' };
+  base.note = src.how === 'hex' ? `Read as ${b.length} hex byte${b.length === 1 ? '' : 's'}.${src.left?.length ? ` Not part of the data: ${src.left.join(', ')}.` : ''}${src.gap ? ` The addresses jump at line ${src.gap}, so bytes may be missing there.` : ''}` : src.how === 'text' ? `Read as ${b.length} characters of text.` : `Read as ${b.length} bytes from a file.`;
   if (b.every(x => x === b[0]) && b.length > 1) { add('info', `Every byte is ${b[0].toString(16).toUpperCase().padStart(2, '0')}`, b[0] === 0 ? 'The line is held low, or the sender is much slower than your setting.' : b[0] === 255 ? 'The line is high almost all the time. That is often noise on an open input, or a sender much faster than your setting.' : 'One repeated value says nothing about the settings.', b[0] === 0 ? ['Check that TX goes to RX, and that both sides share ground.', 'Try a slower rate, such as 9600.'] : b[0] === 255 ? ['Check that TX goes to RX, and that both sides share ground.', 'Try a faster rate.'] : ['Paste a longer message with different characters.']); return base; }
   if (b.length < 6) { add('info', 'Too few bytes', `${b.length} byte${b.length === 1 ? ' is' : 's are'} not enough to work out the settings. Paste at least 10, better 30.`); return base; }
   // A right checksum proves the settings, whatever the content is
   if (rx[0] === '8') { const m = decodeModbus(Array.from(b, x => x.toString(16).padStart(2, '0')).join(' ')); if (m.ok && m.frames.some(f => f.kind === 'RTU' && !f.badCrc && f.fits.length)) { add("good", "Your settings are right", "The bytes contain a Modbus RTU frame with a right checksum. With a wrong baud rate or parity, that is practically impossible.", ['Paste the same bytes into the Modbus decoder to read the frame.']); return base; } }
+  if (b.length < 12 && b.every(v => (v >= 32 && v < 127) || v === 10 || v === 13 || v === 9)) { add('info', 'Readable, but too short to be sure', `All ${b.length} bytes are readable characters at ${n(rate)} baud, ${rx}, so your settings are probably right. With so few bytes it can also be chance.`, ['Paste at least 12 bytes, better 30.']); return base; }
   // At the right rate, nothing has to be searched: either the bytes are text, or they are text plus a parity bit
   if (rx[0] === '8' && b.length >= 12) {
     const plain = v => (v >= 32 && v < 127) || v === 10 || v === 13 || v === 9 || v === 27, few = l => l.filter(x => !x).length <= l.length / 40, ones = v => { let k = 0; while (v) { k ^= v & 1; v >>= 1; } return k; }, all = [...b];

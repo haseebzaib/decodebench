@@ -27,7 +27,7 @@
     <label for="input">Received bytes as hex</label>
     <textarea id="input" class="wrap-lines" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="80 98 66 06 9E E0 9E FE 9E 00 98 7E"></textarea>
     <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
-    <div class="opts"><label for="baud">Your baud rate<input type="text" id="baud" inputmode="numeric" value="115200" list="rates" size="10"></label> <label for="format">Your format<select id="format"><option selected>8N1</option><option>8E1</option><option>8O1</option><option>7E1</option><option>7O1</option></select></label></div>
+    <div class="opts"><label for="baud">Your baud rate<input type="text" id="baud" inputmode="numeric" value="115200" list="rates" size="10"></label> <label for="format">Your format<select id="format"><option selected>8N1</option><option>8E1</option><option>8O1</option><option>7E1</option><option>7O1</option></select></label> <label for="as">Input is<select id="as"><option value="auto" selected>Recognise</option><option value="hex">Hex</option><option value="text">Text</option></select></label></div>
     <datalist id="rates"><option value="9600"><option value="19200"><option value="38400"><option value="57600"><option value="74880"><option value="115200"><option value="230400"><option value="460800"><option value="921600"></datalist>
     <div class="row"><span>Examples:</span> <button type="button" data-sample="baud">wrong baud rate</button>  <button type="button" data-sample="parity">wrong parity</button>  <button type="button" data-sample="clock">wrong clock</button>  <button type="button" data-sample="edges">logic analyser</button> </div>
     <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
@@ -37,7 +37,7 @@
 <p>With wrong settings, a serial terminal shows garbage. But the garbage is not random: it follows from the real settings of the sender. This page tries every usual setting and finds the one that turns your bytes back into text.</p>
 <div class="pair"><p>You read at 115200 and get</p><pre>80 98 66 06 9E E0 9E FE 9E 00 98 7E ...</pre><p>You find out</p><strong>The sender probably uses 57 600 baud</strong></div>
 <h3>How to use it</h3>
-<ol><li>Enter the settings of your terminal.</li><li>Copy the received bytes as hex, at least 10 and better 30. Text copied from the window often has lost bytes.</li><li>Paste them. If the result is "not known", read again at a faster rate and paste the new bytes.</li></ol>
+<ol><li>Enter the settings of your terminal.</li><li>Copy the received bytes as hex, at least 10 and better 30. Text copied from the window often has lost bytes. Hex dumps with addresses and a text column work too.</li><li>Paste them. If the result is "not known", read again at a faster rate and paste the new bytes.</li></ol>
 <p>It also reads edge times from a logic analyser, for example the CSV export of Saleae Logic. Or type one pulse length, such as <code>8.68us</code>.</p>
 <p><button type="button" data-sample="baud" data-name="wrong baud rate">Show me an example</button></p>
 </div></div></div>

@@ -39,7 +39,8 @@ Needs Node 20 or newer. To create the test data again:
 
 - `sh tests/qemu/run.sh` causes real faults on emulated Cortex-M3, M4 and M33 cores (needs `gcc-arm-none-eabi` and `qemu-system-arm`)
 - `tests/zephyr` is the Zephyr app that made the logs in `tests/logs/zephyr`
-- `tests/review.test.mjs` and `tests/retest.test.mjs` hold one test per finding of the accuracy reviews, and `tests/rules.test.mjs` checks the rules behind them
+- `tests/review.test.mjs`, `tests/retest.test.mjs` and `tests/qa.test.mjs` hold one test per finding of the accuracy reviews, and `tests/rules.test.mjs` and `tests/input.test.mjs` check the rules behind them
+- `python3 tests/dumps/make.py` prints bytes with xxd, hexdump and od, and checks HEX files with the Python package intelhex
 - `python3 tests/modbus/make.py <sunspec/models>` creates frames with pymodbus and register values with pysunspec2
 - `python3 tests/uart/make.py` simulates UART receivers with clock error, pauses and framing errors
 - `sh tests/mcuboot/make.sh <mcuboot>` signs images with imgtool and saves the answers of `imgtool verify`

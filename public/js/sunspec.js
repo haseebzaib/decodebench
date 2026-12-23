@@ -70,20 +70,20 @@ export const valueText = x => {
 // map: register address -> value. Returns null if there is no SunSpec data in it.
 export function findSunSpec(map) {
   const addrs = [...map.keys()].sort((a, b) => a - b), has = (a, n) => { for (let i = 0; i < n; i++) if (!map.has(a + i)) return false; return true; }, get = (a, n) => Array.from({ length: n }, (_, i) => map.get(a + i));
-  const base = addrs.find(a => map.get(a) === 0x5375 && map.get(a + 1) === 0x6e53), models = [], seen = new Set(); let ended = false, stopped = null;
+  const base = addrs.find(a => map.get(a) === 0x5375 && map.get(a + 1) === 0x6e53), models = [], seen = new Set(); let ended = false, stopped = null, badEnd = null, openEnd;
   const swapped = addrs.find(a => map.get(a) === 0x7553 && map.get(a + 1) === 0x536e);
   const chain = (a, sure) => { while (has(a, 2)) {
-    const id = map.get(a), len = map.get(a + 1); if (id === END) { ended = true; return; }
+    const id = map.get(a), len = map.get(a + 1); if (id === END) { if (len === 0) ended = true; else if (sure) badEnd = { at: a, len }; return; }
     if (seen.has(a)) return; if (!sure && !fits(id, len)) return; if (id === 0 || len === 0) { stopped = { at: a, id, len }; return; }
     let n = 0; while (n < len + 2 && map.has(a + n)) n++;
     const whole = n === len + 2, m = whole ? decodeModel(id, get(a, n)) : { id, label: MODELS[id]?.[0] ?? null, points: [], problems: [`Only ${n} of ${len + 2} registers are in the log`], partial: true };
     seen.add(a); models.push({ ...m, address: a, length: len, whole, vendor: id >= 64000 }); a += len + 2;
-  } if (sure && !ended) stopped = { at: a }; };
+  } if (map.get(a) === END) openEnd = a; else if (sure) stopped = { at: a }; };
   if (base !== undefined) chain(base + 2, true);
   // A log often starts in the middle. A block that begins with a model number and exactly its length is enough.
   else for (const a of addrs) if (!map.has(a - 1) && has(a, 2) && !seen.has(a) && fits(map.get(a), map.get(a + 1))) chain(a, false);
   if (base === undefined && !models.length) return swapped !== undefined ? { swapped, models } : null;
-  return { base, models, ended, stopped };
+  return { base, models, ended, stopped, badEnd, openEnd };
 }
 function fits(id, len) {
   const d = MODELS[id]; if (!d || !len) return false; if (id === 1) return len === 65 || len === 66;
