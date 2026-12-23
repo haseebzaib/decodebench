@@ -20,11 +20,11 @@ nav: About
 
 <h2 id="accuracy">How results are checked</h2>
 <ul>
-  <li><strong>Crash decoder:</strong> small test programs cause real faults on emulated Cortex-M3, M4 and M33 cores. The decoder must name each one correctly and find the right function. Bit positions are compared with Arm's CMSIS headers.</li>
-  <li><strong>Modem decoder:</strong> cause names and error numbers are compared with the tables in Wireshark and ModemManager. Timers and signal values follow 3GPP and Nordic documentation.</li>
-  <li><strong>Certificate checker:</strong> every field is compared with OpenSSL results for more than 200 certificates, including public root certificates.</li>
+  <li><strong>Crash decoder:</strong> test programs and Zephyr builds are made to crash on emulated Cortex-M3, M4 and M33 cores, and the decoder must name each cause correctly. It is also tested with log formats that engineers posted in forums. Bit positions are compared with Arm's CMSIS headers.</li>
+  <li><strong>Modem decoder:</strong> cause names and error numbers are compared with the tables in Wireshark and ModemManager. Every possible timer value is compared with the tables in Nordic's nRF Connect SDK. Real replies from Nordic and Quectel modems are part of the tests.</li>
+  <li><strong>Certificate checker:</strong> every field is compared with OpenSSL on more than 600 certificates and 190 revocation lists. They include public root certificates and the NIST test suite of valid and deliberately broken certificates.</li>
 </ul>
 <p>A decoder explains what the log says. It cannot see your code, so treat the suggestions as places to look first.</p>
 
 <h2 id="report">Report a wrong result</h2>
-<p>Open an <a href="https://github.com/haseebzaib/decodebench/issues">issue on GitHub</a> with the shortest input that shows the problem. Remove serial numbers, IMEIs and keys first, because issues are public. The source code is in the same place.</p>
+<p>Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench%20wrong%20result">hzaib76@gmail.com</a> with the shortest input that shows the problem, and what you expected to see. Remove serial numbers, IMEIs and private keys first.</p>

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { CFSR, HFSR, SFSR, decodeFault, parseFault, decodeExcReturn, describeAddress } from '../public/js/fault.js';
+import { CFSR, HFSR, SFSR, ZEPHYR_CODE, decodeFault, parseFault, decodeExcReturn, describeAddress } from '../public/js/fault.js';
 const here = new URL('.', import.meta.url);
 const first = (t, o) => decodeFault(t, o).causes[0].key;
 
@@ -75,3 +75,27 @@ test('EXC_RETURN', () => {
 });
 test('text in a pointer', () => { assert.match(describeAddress(0x64636261), /"abcd"/); });
 test('nothing useful', () => { assert.equal(decodeFault('hello world').ok, false); assert.equal(decodeFault('').ok, false); });
+
+// Logs from real Zephyr builds that were made to crash in QEMU (tests/zephyr)
+const Z = { 2: 'PRECISERR', 3: 'DIVBYZERO', 4: 'UNDEFINSTR', 5: 'INVSTATE', 6: 'PANIC', 7: 'OOPS', 8: 'ZSTACK', 9: 'IACCVIOL', 10: 'UNALIGNED' };
+for (const f of readdirSync(new URL('logs/zephyr/', here)).sort()) test(`real Zephyr crash ${f}`, () => {
+  const text = readFileSync(new URL('logs/zephyr/' + f, here), 'utf8'), n = +f.match(/-(\d+)/)[1], r = decodeFault(text);
+  const want = f === 'm33x-8.txt' ? 'STKOF' : Z[n]; assert.equal(r.causes[0].key, want); assert.equal(r.info.thread, 'sensor');
+  if (n === 8) assert.equal(r.lookups.length, 0); else assert.ok(r.lookups.length > 0 || n === 5);
+  if (n === 2) assert.match(r.causes[0].why, /0x5f000000/);
+});
+test('Zephyr error numbers match arch.h', () => {
+  const names = readFileSync(new URL('ref/zephyr_arm_errors.txt', here), 'utf8').trim().split('\n'); // enum order, from K_ERR_ARCH_START
+  const map = { STACKING: ['MSTKERR', 'STKERR'], UNSTACKING: ['MUNSTKERR', 'UNSTKERR'], DATA_ACCESS: ['DACCVIOL'], INSTRUCTION_ACCESS: ['IACCVIOL'], FP_LAZY_STATE_PRESERVATION: ['MLSPERR', 'LSPERR'], PRECISE_DATA_BUS: ['PRECISERR'], IMPRECISE_DATA_BUS: ['IMPRECISERR'], INSTRUCTION_BUS: ['IBUSERR'], DIV_0: ['DIVBYZERO'], UNALIGNED_ACCESS: ['UNALIGNED'], STACK_OVERFLOW: ['STKOF'], NO_COPROCESSOR: ['NOCP'], ILLEGAL_EXC_RETURN: ['INVPC'], ILLEGAL_EPSR: ['INVSTATE'], UNDEFINED_INSTRUCTION: ['UNDEFINSTR'] };
+  for (const [code, bit] of Object.entries(ZEPHYR_CODE)) { const n = names[code - 16], [, grp, rest] = n.match(/^(MEM|BUS|USAGE)_(.*)$/); assert.ok(map[rest].includes(bit), `${code} ${n} ${bit}`); const reg = CFSR.find(b => b.name === bit).reg; assert.equal(reg, { MEM: 'MMFSR', BUS: 'BFSR', USAGE: 'UFSR' }[grp]); }
+});
+test('every single CFSR bit alone gives its own cause', () => { for (const b of CFSR) { const r = decodeFault('CFSR: 0x' + ((1 << b.bit) >>> 0).toString(16)); if (/VALID/.test(b.name)) assert.equal(r.causes[0].key, 'NONE', b.name); else { assert.equal(r.causes.length, 1); assert.equal(r.causes[0].key, b.name); } } });
+test('secure fault text', () => { const r = decodeFault('***** SECURE FAULT *****\n  Address: 0x30001000\n  Attribution unit violation\n'); assert.equal(r.sfsr, 0x48); assert.match(r.causes[0].why, /0x30001000/); });
+// Formats that engineers posted in public forums
+test('ST forum: SCB-> names, PC in RAM', () => { const r = decodeFault('SCB->HFSR = 0x40000000\nSCB->CFSR = 0x00008200\nSCB->BFAR = 0x20020ae8\nSCB->MMFAR = 0x20020ae8\nMSP = 0x2001fdc0\nPSP = 0x00000000\nR0 = 0x00000000\nLR = 0xfffffff9\nPC = 0x20000adc\nPSR = 0x00000001'); assert.equal(r.causes[0].key, 'PRECISERR'); assert.match(r.causes[0].why, /0x20020ae8/); assert.match(JSON.stringify(r.context), /interrupt handler was running/); });
+test('FreeRTOS forum: names with explanations', () => { const r = decodeFault('Link Reg Value (Lockup Addr): 0xFFFFFFED\nHFSR (HardFault Status):          0x00000000\nCFSR (Configurable Fault Status): 0x00000082\nMMFAR (MemManage Fault Addr):     0x00000000\nR2 : 0xDEADBEEF\nStacked PC:  0x900441A2\nStacked PSR: 0x41000000\nStacked LR: 0x900442DD'); assert.equal(r.regs.PC, 0x900441a2); assert.equal(r.regs.LR, 0x900442dd); assert.equal(r.regs.EXC_RETURN, 0xffffffed); assert.match(r.causes[0].why, /NULL/); });
+test('Eclipse variables view', () => { const r = decodeFault('lr volatile uint32_t 0x12f89 (Hex)\npc volatile uint32_t 0x0 (Hex)\npsr volatile uint32_t 0x0 (Hex)\nCFSR volatile uint32_t 0x20000 (Hex)\nHFSR volatile uint32_t 0x40000000 (Hex)\nMMFAR volatile uint32_t 0xe000edf8 (Hex)'); assert.match(r.causes[0].title, /NULL function pointer/); assert.equal(r.info.gdbRegs, false); assert.equal(r.lookups[0].addr, 0x12f86); });
+test('older Zephyr prefix and minimal log prefix', () => { assert.equal(decodeFault('[00:00:00.014,709] <err> os: bus_fault: ***** BUS FAULT *****\n[00:00:00.021,484] <err> os: bus_fault:   Stacking error\n').causes[0].key, 'STKERR'); assert.equal(decodeFault('E: ***** BUS FAULT *****\nE:   Precise data bus error\nE:   BFAR Address: 0x8e2f4eb6').regs.BFAR, 0x8e2f4eb6); });
+test('two causes in one log (Zephyr issue 124919)', () => { assert.deepEqual(decodeFault('***** HARD FAULT *****\n  Fault escalation (see below)\n***** BUS FAULT *****\n  Precise data bus error\n  BFAR Address: 0x3114f8d0\n  Instruction bus error').causes.map(c => c.key), ['PRECISERR', 'IBUSERR']); });
+test('other CPU types are refused', () => { for (const t of ["Guru Meditation Error: Core  0 panic'ed (LoadProhibited). Exception was unhandled.\nPC      : 0x400d1234  PS      : 0x00060030\nEXCVADDR: 0x00000000", '<err> os:  mcause: 5, Load access fault\n<err> os:   mtval: 0\n<err> os: >>> ZEPHYR FATAL ERROR 0: CPU exception on CPU 0', 'ESR_ELn: 0x96000046\n>>> ZEPHYR FATAL ERROR 0: CPU exception on CPU 0']) { const r = decodeFault(t); assert.equal(r.ok, false); assert.match(r.message, /another CPU/); } });
+test('random input never throws', () => { let x = 3; const rnd = n => (x = (x * 1103515245 + 12345) % 2147483648) % n; const w = ['CFSR', 'HFSR', 'PC', 'LR', ':', '=', '0x', 'ffffffff', '82', '\n', '***** MPU FAULT *****', 'Stacking error', 'SFSR', 'EXC_RETURN', 'ZEPHYR FATAL ERROR 25: x on CPU 0', 'r14/lr', ' ', '0xe000ed28:']; for (let i = 0; i < 20000; i++) assert.doesNotMatch(JSON.stringify(decodeFault(Array.from({ length: rnd(25) }, () => w[rnd(w.length)]).join(' '))), /undefined|NaN/); });

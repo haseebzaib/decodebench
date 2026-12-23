@@ -49,7 +49,7 @@ ${meta.script ? `<script type="module" src="${home}js/${meta.script}"></script>\
 ${content.trim()}
 ${meta.script ? '<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>\n' : ''}</div></main>
 <footer><div class="wrap">
-<p>Found a wrong result? <a href="https://github.com/haseebzaib/decodebench/issues">Report it on GitHub</a>.</p>
+<p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
 <p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
 </div></footer>
 </body>

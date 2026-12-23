@@ -10,10 +10,9 @@ export function detect(t) {
   if (/(^|\s)[+%][A-Z][A-Z0-9 ]+:|\bAT[+%][A-Z]/m.test(t)) return 'modem';
   return null;
 }
-async function show(input, message) {
+async function show(input) {
   const mine = ++turn;
-  if (message) { out.replaceChildren(h('p', { class: 'err' }, message)); return; }
-  if (typeof input === 'string' && !input.trim()) { out.replaceChildren(h('p', { class: 'empty' }, 'The answer appears here.')); return; }
+  if (input === null) return;
   const kind = detect(input); let list = [], page, name;
   if (kind === 'fault') { const r = decodeFault(input); page = 'hardfault-decoder'; name = 'HardFault decoder'; list = r.ok ? r.causes.map(c => ({ level: c.key === 'NONE' ? 'info' : 'bad', title: c.title, text: c.why })) : [{ level: 'info', title: 'More data needed', text: r.message }]; }
   else if (kind === 'modem') { const r = decodeModem(input); page = 'at-command-decoder'; name = 'AT command decoder'; list = r.ok ? r.summary : [{ level: 'info', title: 'Nothing decoded', text: r.message }]; }

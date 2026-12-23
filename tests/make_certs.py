@@ -48,6 +48,17 @@ p5 = ec.generate_private_key(ec.SECP521R1()); f['p521'] = pem(mk('p521', p5, 'p5
 csr = x509.CertificateSigningRequestBuilder().subject_name(nm('device-0002')).add_extension(x509.SubjectAlternativeName([x509.DNSName('dev2.local')]), False).sign(dk, hashes.SHA256())
 f['csr'] = csr.public_bytes(S.Encoding.PEM).decode() + key(dk)
 f['encrypted'] = pem(dev) + dk.private_bytes(S.Encoding.PEM, S.PrivateFormat.PKCS8, S.BestAvailableEncryption(b'x')).decode()
+crl = x509.CertificateRevocationListBuilder().issuer_name(nm('Root')).last_update(T(2026)).next_update(T(2027))
+def rev(serial, r=None):
+    b = x509.RevokedCertificateBuilder().serial_number(serial).revocation_date(T(2026)); return (b.add_extension(x509.CRLReason(r), False) if r else b).build()
+leaf = mk('bad-device', dk, 'Root', rk, False, serial=0x1234)
+crl = crl.add_revoked_certificate(rev(0x1234, x509.ReasonFlags.key_compromise)).add_revoked_certificate(rev(77)).add_extension(x509.CRLNumber(5), False).sign(rk, hashes.SHA256())
+f['revoked'] = pem(leaf) + pem(root) + crl.public_bytes(S.Encoding.PEM).decode()
+from cryptography.hazmat.primitives.serialization import pkcs7
+f['bundle'] = pkcs7.serialize_certificates([root, inter], S.Encoding.PEM).decode(); (out / 'bundle.p7b').write_bytes(pkcs7.serialize_certificates([root, inter], S.Encoding.DER))
+from cryptography.hazmat.primitives.serialization import pkcs12
+(out / 'keystore.p12').write_bytes(pkcs12.serialize_key_and_certificates(b'x', dk, dev, [inter], S.BestAvailableEncryption(b'x')))
+f['ec_key_enc'] = pem(mk('x', dk, 'Root', rk, False, ku=['digital_signature', 'key_encipherment']))
 for n, t in f.items(): (out / f'{n}.pem').write_text(t)
 # Reference answers for every certificate, plus the public roots on this system
 allc = [c for t in f.values() if 'BEGIN CERTIFICATE-' in t for c in x509.load_pem_x509_certificates(t.encode())]

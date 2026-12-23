@@ -1,0 +1,10 @@
+*** Booting Zephyr OS build 25a3404639c4 ***
+[00:00:00.110,000] [1;31m<err> os: ***** USAGE FAULT *****[0m
+[00:00:00.110,000] [1;31m<err> os:   Illegal use of the EPSR[0m
+[00:00:00.110,000] [1;31m<err> os: r0/a1:  0x00000000  r1/a2:  0x00000000  r2/a3:  0x00000000[0m
+[00:00:00.110,000] [1;31m<err> os: r3/a4:  0x20000100 r12/ip:  0x00000000 r14/lr:  0x000003df[0m
+[00:00:00.110,000] [1;31m<err> os:  xpsr:  0x00000000[0m
+[00:00:00.110,000] [1;31m<err> os: Faulting instruction address (r15/pc): 0x20000100[0m
+[00:00:00.110,000] [1;31m<err> os: >>> ZEPHYR FATAL ERROR 35: Unknown error on CPU 0[0m
+[00:00:00.110,000] [1;31m<err> os: Current thread: 0x20000048 (sensor)[0m
+[00:00:00.110,000] [1;31m<err> os: Halting system[0m

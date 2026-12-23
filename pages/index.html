@@ -11,10 +11,14 @@ nav:
   <div class="in">
     <label for="input">Crash log, modem log or certificate</label>
     <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
-    <div class="row"><span>Try an example:</span> <button type="button" data-sample="fault">crash log</button> <button type="button" data-sample="modem">modem log</button> <button type="button" data-sample="cert">certificate and key</button> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><span>Try an example:</span> <button type="button" data-sample="fault">crash log</button> <button type="button" data-sample="modem">modem log</button> <button type="button" data-sample="cert">certificate and key</button> <button type="button" class="reset">Clear</button></div>
     <p class="local">Nothing you paste leaves this page. <a href="{{root}}about/#privacy">How to check that</a></p>
   </div>
-  <div class="out" id="out" aria-live="polite"><p class="empty">The answer appears here.</p></div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>How it works</h2>
+<ol><li>Paste a log or certificate into the box. The site detects which kind it is.</li><li>Read what went wrong, in plain words.</li><li>Open the full decoder for the details and what to check.</li></ol>
+<p>Nothing to paste yet? <button type="button" data-sample="fault" data-name="crash log">Open an example crash log</button></p>
+</div></div></div>
 </div>
 
 <div class="jobs">

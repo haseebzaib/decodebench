@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseInput, analyse, verify, toC, toPem } from '../public/js/x509.js';
+import { parseInput, analyse, verify, toC, toPem, describe, describeText, tree } from '../public/js/x509.js';
 const load = n => readFileSync(new URL('certs/' + n, import.meta.url), 'utf8');
 const now = new Date('2026-06-01T00:00:00Z');
 const titles = async (n, o = {}) => (await analyse(load(n + '.pem'), { now, ...o })).findings.map(f => `${f.level}:${f.title}`);
@@ -36,3 +36,15 @@ test('damaged input never throws', async () => {
   const good = load('good_chain.pem'); for (const t of ['', 'hello', '-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----', good.slice(0, 300), '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----']) { const r = await analyse(t, { now }); assert.ok(r.items.length === 0); if (t) assert.ok(r.errors.length, t); }
   const der = parseInput(good).items[0].der; for (let i = 0; i < der.length; i++) { const d = Uint8Array.from(der); d[i] ^= 0xff; await analyse(d, { now }); }
 });
+
+const bytes = n => new Uint8Array(readFileSync(new URL('certs/' + n, import.meta.url)));
+test('CRL marks the pasted certificate as revoked', async () => { const r = await analyse(load('revoked.pem'), { now }); assert.ok(r.findings.some(f => f.title === 'Certificate is revoked' && /key compromise/.test(f.text))); assert.ok(r.findings.some(f => f.title === 'CRL signature is valid')); assert.equal(r.items[2].revoked.length, 2); });
+test('PKCS#7 bundles', () => { assert.equal(parseInput(load('bundle.pem')).items.length, 2); assert.equal(parseInput(bytes('bundle.p7b')).items.length, 2); });
+test('PKCS#12 gets a useful message', () => { assert.match(parseInput(bytes('keystore.p12')).errors[0], /openssl pkcs12/); });
+test('EC key with key encipherment', async () => { assert.ok((await titles('ec_key_enc')).includes('info:Key usage does not fit an EC key')); });
+test('full description has every part', async () => {
+  const r = await analyse(load('good_chain.pem'), { now }), c = r.items[0], g = describe(c, now);
+  assert.deepEqual(g.map(x => x.title), ['Subject', 'Issuer', 'Validity', 'Certificate', 'Public key', 'Extensions', 'Signature', 'Fingerprints', 'Size']);
+  const t = describeText(c, now); assert.match(t, /organizationName \(O\): Müller Geräte/); assert.match(t, /prime256v1/); assert.match(t, /Checked: valid/); assert.doesNotMatch(t, /undefined|NaN/); assert.ok(tree(c.der).length > 40);
+});
+test('private values are never shown', async () => { const r = await analyse(load('good_sec1.pem'), { now }), k = r.items[1]; const d = load('good_sec1.pem').split('-----')[6]; const raw = Buffer.from(d.replace(/\s/g, ''), 'base64').toString('hex'); const secret = raw.slice(raw.indexOf('0420') + 4, raw.indexOf('0420') + 68); assert.equal(secret.length, 64); assert.ok(!describeText(k, now).replace(/:/g, '').includes(secret)); });

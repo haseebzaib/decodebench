@@ -47,3 +47,30 @@ test('timestamps, CME and unknown lines', () => {
 });
 test('nothing useful', () => { assert.equal(M.decodeModem('hello').ok, false); assert.equal(M.decodeModem('').ok, false); });
 test('SIM error comes first', () => { assert.match(M.decodeModem('+CME ERROR: 10\n+CEREG: 5,0').summary[0].title, /SIM problem/); });
+
+// Lookup tables taken from Nordic's nRF Connect SDK (lib/lte_link_control)
+const N = JSON.parse(readFileSync(new URL('ref/nordic_timers.json', import.meta.url), 'utf8'));
+test('all 256 values of every timer match the Nordic SDK', () => {
+  for (let i = 0; i < 256; i++) { const b = i.toString(2).padStart(8, '0'), u = i >> 5, n = i & 31;
+    for (const [fn, tab] of [[M.timer3, N.t3412_ext_lookup], [M.timer2, N.t3324_lookup], [M.timer2, N.t3412_lookup]]) { const r = fn(b); if (u === 7) assert.ok(r.off); else assert.equal(r.seconds, n * tab[u], b); } }
+});
+test('all eDRX codes match the Nordic SDK', () => {
+  for (let i = 0; i < 16; i++) { const b = i.toString(2).padStart(4, '0'), sec = k => k === 0 ? 5.12 : +(k * 10.24).toFixed(2);
+    assert.equal(M.edrx(b, 4).seconds, sec(N.edrx_lookup_ltem[i]), b); if (i > 1) assert.equal(M.edrx(b, 5).seconds, sec(N.edrx_lookup_nbiot[i]), b); }
+});
+test('every RSRP, RSRQ and CSQ step is continuous', () => { for (let i = 1; i < 97; i++) assert.equal(M.rsrp(i).dbm, i - 141); for (let i = 1; i < 34; i++) assert.equal(M.rsrq(i).db, (i - 40) / 2); for (let i = 1; i < 31; i++) assert.equal(M.csq(i).text, `${2 * i - 113} dBm`); });
+// Responses that engineers posted in public forums
+test('Quectel BC66 has an extra field before the cause', () => {
+  assert.match(one('+CEREG: 3,,,,,0,13'), /denied.*cause 13: Roaming not allowed/); assert.match(one('+CEREG: 5,3,,,,,0,15'), /cause 15: No Suitable/); assert.doesNotMatch(one('+CEREG: 5,0,,,,,0,0'), /cause/);
+  const r = M.decodeModem('+CPIN: READY\n+CESQ: 0,0,255,255,0,0\n+CEREG: 2,,,,,0,0\n+CEREG: 3,,,,,0,15\n+CEREG: 0,,,,,0,0'); assert.match(r.summary[0].title, /cause 15/);
+});
+test('Nordic nRF9160: cause 0 is not a rejection', () => {
+  const r = M.decodeModem('+CEREG: 2,"0328","010D2B08",7,0,0\n+CEREG: 5,"0328","010D2B08",7\n+CEDRXP: 4,"0101","0101","0000"\n%CESQ: 34,1');
+  assert.equal(r.summary[0].level, 'good'); assert.doesNotMatch(r.summary[0].text, /recovered/); assert.doesNotMatch(JSON.stringify(r.rows), /cause/); assert.match(r.rows[2].facts.join(), /81\.92 s.*1\.28 s/); assert.match(r.rows[3].facts.join(), /-107 to -106/);
+});
+test('searching with a reject cause (Nordic, forced operator)', () => { assert.match(M.decodeModem('+CEREG: 2,"0328","010D2B08",7,0,11').summary[0].title, /PLMN not allowed/); });
+test('log with typographic quotes and prefixes', () => { const r = M.decodeModem('(27698) at: event: +CEREG: 5,“BBA4”,“1402F03”,8,“00000000”,“01100000”[1B][0m\n(27715) at: res: 0: +COPS: 1,2,“26202”,8[1B][0m\n+QNWINFO: “eMTC”,“26202”,“LTE BAND 20”,6300'); assert.match(r.rows[0].facts.join(), /roaming/); assert.match(r.rows[1].facts.join(), /MCC 262, MNC 02/); assert.match(r.rows[2].facts.join(), /LTE BAND 20, channel 6300/); });
+test('SMS-only and emergency states', () => { assert.match(one('+CEREG: 0,8'), /emergency/); assert.equal(M.decodeModem('+CREG: 0,6').summary[0].title, 'Limited service'); });
+test('test-command replies are not decoded as values', () => { for (const l of ['+CEREG: (0-5)', '+CEDRXS: (0-3),(4-5),("0000"-"1111")', '+COPS: (1,"23002","23002","23002",9),,(0-4),(0-2)']) assert.equal(M.decodeModem(l).ok, false, l); });
+test('random input never throws', () => { let x = 7; const rnd = n => (x = (x * 1103515245 + 12345) % 2147483648) % n; const names = ['+CEREG', '+CREG', '+CGREG', '+CPSMS', '+CEDRXP', '+CEDRXS', '+CESQ', '%CESQ', '+CSQ', '+QCSQ', '%XMONITOR', '+COPS', '+CGDCONT', '+CPIN', '+CGPADDR', '+QNWINFO', '+CME ERROR', '+CSCON']; const bits = ['', '1', '5', '255', '-1', '"', '"1010"', '"00100001"', '99999999999', 'abc', '(', '"a,b"'];
+  for (let i = 0; i < 20000; i++) { const f = Array.from({ length: rnd(18) }, () => bits[rnd(bits.length)]).join(','); const r = M.decodeModem(`${names[rnd(names.length)]}: ${f}`); assert.doesNotMatch(JSON.stringify(r), /undefined|NaN/, f); } });

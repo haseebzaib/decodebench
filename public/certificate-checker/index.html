@@ -21,12 +21,12 @@
 </div></header>
 <main id="main"><div class="wrap">
 <h1>Device certificate checker</h1>
-<p class="lead">Paste a certificate, and its key and CA certificates if you have them. You can put everything in the box together.</p>
+<p class="lead">Read every field of a certificate, and check that it works with its key and CA.</p>
 <div class="tool">
   <div class="in">
     <label for="input">Certificates, request or key</label>
     <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
     <div class="row"><span>Examples:</span> <button type="button" data-sample="good">working chain</button> <button type="button" data-sample="mismatch">wrong key</button> <button type="button" data-sample="expired">expired</button> <button type="button" data-sample="csr">request</button></div>
     <div class="opts">
       <label for="role">Used as<select id="role"><option value="client">TLS client (device)</option><option value="server">TLS server</option></select></label>
@@ -34,7 +34,15 @@
     </div>
     <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a>. For a production key, use OpenSSL on your own machine instead.</p>
   </div>
-  <div class="out" id="out" aria-live="polite"><p class="empty">The checks appear here once you paste a certificate.</p></div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>It shows everything a certificate contains, and checks the mistakes that make TLS fail on a device: a key that does not match, a broken chain, wrong dates, or a certificate that is not allowed for its use.</p>
+<div class="pair"><p>You paste</p><pre>device certificate + CA certificate + private key</pre><p>You get</p><strong>Private key does not match</strong></div>
+<h3>How to use it</h3>
+<ol><li>Paste one certificate to read it, or several to check the whole chain. The order does not matter for reading.</li><li>Add the private key if you want to check that it belongs to the certificate.</li><li>Export the result as C code for your firmware.</li></ol>
+<p>It also reads certificate requests, revocation lists and .p7b bundles.</p>
+<p><button type="button" data-sample="mismatch" data-name="wrong key">Show me an example</button></p>
+</div></div></div>
 </div>
 
 <h2>What it checks</h2>
@@ -45,8 +53,10 @@
   <li>The dates are valid now, or on a date you choose.</li>
   <li>The certificate is allowed for TLS client or server use.</li>
   <li>The CA certificates are allowed to sign, and the chain is not too long for them.</li>
+  <li>The keys do not have known weaknesses: too short, the ROCA flaw from faulty Infineon chips, or primes that are too close together.</li>
+  <li>If you paste the revocation list of the CA, whether the certificate was revoked.</li>
 </ul>
-<p>It does not check revocation, and it does not know which root certificates your server or device trusts.</p>
+<p>It does not contact the CA, so it cannot see a revocation unless you paste the list. It does not know which root certificates your server or device trusts.</p>
 
 <h2>When TLS fails on a device but not on your PC</h2>
 <h3>The clock is wrong</h3>
@@ -59,11 +69,11 @@
 <p>Small TLS builds often leave out RSA, P-384 or SHA-384. Compare the key and signature shown above with your library configuration.</p>
 
 <h2>Formats</h2>
-<p>Certificates (X.509), certificate requests (PKCS#10), private keys (PKCS#8, PKCS#1 and SEC1) and public keys, as PEM, base64, hex, a C string, or a DER file. Password-protected keys and PKCS#12 files (.p12, .pfx) are not opened. The decoder is tested against OpenSSL results for more than 200 certificates.</p>
+<p>Certificates (X.509), certificate requests (PKCS#10), revocation lists (CRL), PKCS#7 bundles (.p7b), private keys (PKCS#8, PKCS#1 and SEC1) and public keys, as PEM, base64, hex, a C string, or a DER file. Password-protected keys and PKCS#12 files (.p12, .pfx) are not opened. The decoder is compared with OpenSSL on more than 600 certificates.</p>
 <noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
 </div></main>
 <footer><div class="wrap">
-<p>Found a wrong result? <a href="https://github.com/haseebzaib/decodebench/issues">Report it on GitHub</a>.</p>
+<p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
 <p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
 </div></footer>
 </body>

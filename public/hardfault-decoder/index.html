@@ -21,12 +21,12 @@
 </div></header>
 <main id="main"><div class="wrap">
 <h1>HardFault decoder</h1>
-<p class="lead">Paste a Cortex-M crash log, a GDB dump of the fault registers, or just a CFSR value.</p>
+<p class="lead">Find out why your Cortex-M firmware crashed, and which line of code did it.</p>
 <div class="tool">
   <div class="in">
     <label for="input">Crash log</label>
     <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="CFSR: 0x00020000&#10;HFSR: 0x40000000&#10;PC: 0x00000000&#10;LR: 0x0800051b"></textarea>
-    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
     <div class="row"><span>Examples:</span> <button type="button" data-sample="zephyr">Zephyr NULL pointer</button> <button type="button" data-sample="bus">bad address</button> <button type="button" data-sample="stack">stack overflow</button> <button type="button" data-sample="div">divide by zero</button></div>
     <div class="opts">
       <label for="arch">Core<select id="arch"><option value="auto">Detect from the log</option><option value="v7">Cortex-M3, M4, M7</option><option value="v8">Cortex-M33, M35P, M55, M85</option></select></label>
@@ -34,7 +34,18 @@
     </div>
     <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
   </div>
-  <div class="out" id="out" aria-live="polite"><p class="empty">The cause appears here once you paste a log.</p></div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>When code on a Cortex-M chip does something illegal, such as calling a function pointer that was never set, the chip stops and jumps to <code>HardFault_Handler</code>. It stores the reason as hex numbers in its fault registers. This page turns those numbers into an answer.</p>
+<div class="pair"><p>You paste</p><pre>CFSR: 0x00020000
+PC:   0x00000000
+LR:   0x0800051b</pre><p>You get</p><strong>Call through a NULL function pointer</strong></div>
+<p>You also get a list of things to check, and a command that finds the line in your source code.</p>
+<h3>How to use it</h3>
+<ol><li>Copy the crash output from your serial terminal, or the fault registers from your debugger.</li><li>Paste it into the box.</li><li>Read the cause, then run the command to find the line.</li></ol>
+<p>If your firmware prints nothing when it crashes, <a href="#get-a-log">add this small handler</a> first.</p>
+<p><button type="button" data-sample="zephyr" data-name="Zephyr NULL pointer">Show me an example</button></p>
+</div></div></div>
 </div>
 
 <h2 id="get-a-log">No log yet? Print one</h2>
@@ -94,7 +105,7 @@
 <noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
 </div></main>
 <footer><div class="wrap">
-<p>Found a wrong result? <a href="https://github.com/haseebzaib/decodebench/issues">Report it on GitHub</a>.</p>
+<p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
 <p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
 </div></footer>
 </body>

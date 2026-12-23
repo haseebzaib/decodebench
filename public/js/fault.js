@@ -60,6 +60,13 @@ const ZEPHYR = {
     [/No coprocessor instructions/i, 'NOCP'], [/Illegal load of EXC_RETURN/i, 'INVPC'], [/Illegal use of the EPSR/i, 'INVSTATE'],
     [/undefined instruction/i, 'UNDEFINSTR']],
 };
+const ZEPHYR_SECURE = [[/Invalid entry point/i, 'INVEP'], [/Invalid integrity signature/i, 'INVIS'], [/Invalid exception return/i, 'INVER'],
+  [/Attribution unit violation/i, 'AUVIOL'], [/Invalid transition/i, 'INVTRAN'], [/Lazy state preservation/i, 'LSPERR'], [/Lazy state error/i, 'LSERR']];
+// Zephyr clears CFSR before it prints the short log, so use its own error number.
+// Order: include/zephyr/arch/arm/arch.h, starting at K_ERR_ARCH_START (16).
+export const ZEPHYR_CODE = { 17: 'MSTKERR', 18: 'MUNSTKERR', 19: 'DACCVIOL', 20: 'IACCVIOL', 21: 'MLSPERR', 23: 'STKERR', 24: 'UNSTKERR', 25: 'PRECISERR',
+  26: 'IMPRECISERR', 27: 'IBUSERR', 28: 'LSPERR', 30: 'DIVBYZERO', 31: 'UNALIGNED', 32: 'STKOF', 33: 'NOCP', 34: 'INVPC', 35: 'INVSTATE', 36: 'UNDEFINSTR' };
+const OTHER_CPU = /Guru Meditation|\bEXCVADDR\b|\bEXCCAUSE\b|\bmcause\b|\bmtval\b|\bMEPC\b|\bESR_EL|\bELR_EL|\bprefetch abort\b|\bdata abort\b/i;
 
 export function parseFault(input) {
   const text = input.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\[[01](?:;\d+)?m/g, '');
@@ -84,16 +91,17 @@ export function parseFault(input) {
     for (const w of words) { if (SCS[addr]) set(SCS[addr], parseInt(w, 16)); addr += 4; }
   }
 
-  const pair = /(?<![\w.])(?:SCB(?:->|\.|_))?(CFSR|HFSR|DFSR|AFSR|MMFAR|MMAR|BFAR|SFSR|SFAR|MMFSR|BFSR|UFSR|EXC_?RETURN|xPSR|PSR|MSP|PSP|SP|LR|PC|IP|R1[0-5]|R[0-9])(?![\w])(?:\/(?:lr|pc|ip|sp|[av][1-8]))?(?:\s*\([^)\n]*\))?\)?(?:\s+Address)?(\s*[:=]\s*|\s+)(?:\(?(?:unsigned|uint32_t)[^)]*\)\s*)?(0x[0-9a-f]{1,8}|[0-9a-f]{8})\b/gi;
+  const pair = /(?<![\w.])(?:SCB(?:->|\.|_))?(CFSR|HFSR|DFSR|AFSR|MMFAR|MMAR|BFAR|SFSR|SFAR|MMFSR|BFSR|UFSR|EXC_?RETURN|xPSR|PSR|MSP|PSP|SP|LR|PC|IP|R1[0-5]|R[0-9])(?![\w])(?:\/(?:lr|pc|ip|sp|[av][1-8]))?(?:\s*\([^)\n]*\))?\)?(?:\s+Address)?(\s*[:=]\s*|\s+)(?:\((?:unsigned|uint32_t)[^)]*\)\s*)?((?:const\s+)?(?:volatile\s+)?uint32_t\s+)?(0x[0-9a-f]{1,8}|[0-9a-f]{8})\b/gi;
   while ((m = pair.exec(text))) {
     let name = m[1].toUpperCase().replace('EXCRETURN', 'EXC_RETURN');
     name = ALIAS[name] || name;
     if (!/[:=]/.test(m[2])) {
-      if (/^0x/i.test(m[3]) === false) continue;
-      if (/^(R\d+|SP|LR|PC|XPSR)$/.test(name)) info.gdbRegs = true;
+      if (!/^0x/i.test(m[4])) continue;
+      if (!m[3] && /^(R\d+|SP|LR|PC|XPSR)$/.test(name)) info.gdbRegs = true;
     }
-    set(name, parseInt(m[3], 16));
+    set(name, parseInt(m[4], 16));
   }
+  if ((m = text.match(/Link Reg[^:\n]*:\s*(0xff[0-9a-f]{6})\b/i))) set('EXC_RETURN', parseInt(m[1], 16));
   if ((m = text.match(/Faulting instruction address[^:=\n]*[:=]\s*(0x[0-9a-f]+)/i))) regs.PC = parseInt(m[1], 16) >>> 0;
 
   // Separate byte/halfword status registers
@@ -102,18 +110,22 @@ export function parseFault(input) {
   }
 
   // Zephyr text
-  let section = null, cf = 0, hf = 0, sawText = false;
+  let section = null, cf = 0, hf = 0, sf = 0, sawText = false;
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/^.*?<\w+>\s*[\w.]+:\s?/, '');
+    const line = raw.replace(/^.*?<\w+>\s*[\w.]+:\s?/, '').replace(/^[EWID]: /, '').replace(/^\w+: (?= |\*)/, '');
     if (/\*{5}\s*HARD FAULT/i.test(line)) { section = 'hard'; sawText = true; }
     else if (/\*{5}\s*MPU FAULT/i.test(line)) { section = 'mpu'; sawText = true; }
     else if (/\*{5}\s*BUS FAULT/i.test(line)) { section = 'bus'; sawText = true; }
     else if (/\*{5}\s*USAGE FAULT/i.test(line)) { section = 'usage'; sawText = true; }
+    else if (/\*{5}\s*SECURE FAULT/i.test(line)) { section = 'secure'; sawText = true; }
     else if (/\*{5}/.test(line)) section = null;
     else if (section === 'hard') {
       if (/Fault escalation/i.test(line)) hf |= H.FORCED;
       if (/vector table read/i.test(line)) hf |= H.VECTTBL;
       if (/Debug event/i.test(line)) hf |= H.DEBUGEVT;
+    } else if (section === 'secure') {
+      for (const [re, bit] of ZEPHYR_SECURE) if (re.test(line)) sf |= S[bit];
+      const a = line.match(/^\s*Address:\s*(0x[0-9a-f]+)/i); if (a) { sf |= S.SFARVALID; set('SFAR', parseInt(a[1], 16)); }
     } else if (section) {
       for (const [re, bit] of ZEPHYR[section]) if (re.test(line)) cf |= C[bit];
       if (section === 'mpu' && /MMFAR Address:\s*0x/i.test(line)) cf |= C.MMARVALID;
@@ -127,8 +139,16 @@ export function parseFault(input) {
   if (sawText) {
     if (!('CFSR' in regs) && cf) { regs.CFSR = cf >>> 0; info.fromText = true; }
     if (!('HFSR' in regs) && hf) regs.HFSR = hf >>> 0;
+    if (!('SFSR' in regs) && sf) regs.SFSR = sf >>> 0;
   }
-  if ((m = text.match(/ZEPHYR FATAL ERROR (\d+): (.*?) on CPU/i))) info.zephyr = { code: +m[1], reason: m[2] };
+  if ((m = text.match(/ZEPHYR FATAL ERROR (\d+): (.*?) on CPU/i))) {
+    info.zephyr = { code: +m[1], reason: m[2] };
+    const bit = ZEPHYR_CODE[m[1]];
+    if (bit && !regs.CFSR && !regs.SFSR && /r14\/lr/i.test(text)) {
+      regs.CFSR = (C[bit] | (/MMFAR Address:\s*0x/i.test(text) ? C.MMARVALID : 0) | (/BFAR Address:\s*0x/i.test(text) ? C.BFARVALID : 0)) >>> 0;
+      info.fromCode = true;
+    }
+  }
   if ((m = text.match(/Current thread:\s*(0x[0-9a-f]+)\s*\(([^)]*)\)/i))) info.thread = m[2];
 
   info.reports = Math.max((text.match(/\bCFSR\b\s*[:=]/gi) || []).length, (text.match(/ZEPHYR FATAL ERROR/gi) || []).length);
@@ -179,6 +199,7 @@ export function describeAddress(a) {
 
 export function decodeFault(input, opts = {}) {
   const { regs, info } = parseFault(input);
+  if (OTHER_CPU.test(input) && !/\bCFSR\b/i.test(input)) return { ok: false, regs, info, message: 'This looks like a crash log from another CPU type, such as ESP32, RISC-V or Cortex-A. This tool decodes only Arm Cortex-M faults.' };
   const has = r => r in regs;
   const known = has('CFSR') || has('HFSR') || has('SFSR') || info.zephyr;
   if (!known) return { ok: false, regs, info, message: Object.keys(regs).length
@@ -192,7 +213,10 @@ export function decodeFault(input, opts = {}) {
   const causes = [];
   const add = (key, title, why, checks) => causes.push({ key, title, why, checks });
 
-  const frameLost = on('STKOF') || on('MSTKERR') || on('STKERR');
+  if (info.zephyr && info.zephyr.code === 2 && !on('STKOF')) add('ZSTACK', 'Stack overflow', `Zephyr found that ${info.thread ? `thread "${info.thread}"` : 'the running thread'} went past the end of its stack.`,
+    ['Make the stack of that thread larger.', 'Look for large local arrays, deep recursion and printf-style calls.', 'Turn on CONFIG_THREAD_ANALYZER to see how much each thread uses.']);
+  const zstack = causes.length > 0;
+  const frameLost = zstack || on('STKOF') || on('MSTKERR') || on('STKERR');
   const pcKnown = has('PC') && !frameLost && !info.gdbRegs;
   const pc = (regs.PC || 0) >>> 0, lr = (regs.LR || 0) >>> 0;
   const mmAddr = on('MMARVALID') && has('MMFAR') ? regs.MMFAR : null;
@@ -262,7 +286,6 @@ export function decodeFault(input, opts = {}) {
     const z = info.zephyr;
     if (z && z.code === 3) add('OOPS', 'The software stopped itself (k_oops)', 'This is not a CPU fault. Kernel or application code called k_oops().', ['Read the lines just before this one. An assert usually prints its file and line there.', 'Look up the PC and LR.']);
     else if (z && z.code === 4) add('PANIC', 'The software stopped itself (k_panic)', 'This is not a CPU fault. Kernel or application code called k_panic(), often through a failed assert.', ['Read the lines just before this one. An assert usually prints its file and line there.', 'Look up the PC and LR.']);
-    else if (z && z.code === 2) add('ZSTACK', 'Zephyr detected a stack overflow', 'The kernel found that the thread had used more stack than it has.', ['Increase the stack size of the thread named in the log.', 'Turn on CONFIG_THREAD_ANALYZER to see how much each thread uses.']);
     else if (z && z.code === 1) add('SPURIOUS', 'Interrupt with no handler', 'An interrupt fired that nothing had registered for.', ['Check IRQ_CONNECT() for the IRQ number in the log.', 'Check that a peripheral interrupt is not enabled too early.']);
     else if (hfsr & H.FORCED) add('FORCEDONLY', 'Escalated fault with no reason recorded', 'HFSR says another exception was escalated, but CFSR is 0 or missing from the log.', has('CFSR') ? ['An SVC call from a handler of the same or higher priority, or with interrupts masked, can cause this.', 'Check that nothing clears CFSR before it is printed.', 'On a chip with TrustZone, read SFSR too.'] : ['Add CFSR to your log. It holds the actual reason.']);
     else if (z) add('ZOTHER', `Zephyr fatal error ${z.code}`, `Zephyr reported "${z.reason}". The log has no fault details to decode.`, ['Turn on CONFIG_EXCEPTION_DEBUG to print them.', 'Look up the PC and LR.']);
@@ -270,7 +293,8 @@ export function decodeFault(input, opts = {}) {
   }
 
   const notes = [];
-  if (causes.length > 1 && has('CFSR')) notes.push('More than one reason is set. CFSR bits stay set until software clears them, so one may be left over from an earlier fault.');
+  if (zstack && causes.length > 1) notes.push('The other entries are how the CPU noticed the overflow. Fix the stack first.');
+  else if (causes.length > 1 && has('CFSR')) notes.push('More than one reason is set. CFSR bits stay set until software clears them, so one may be left over from an earlier fault.');
   if (hfsr & H.FORCED) notes.push('It arrived as a HardFault because the specific fault handler was off, or could not run at that priority. That is normal and not a second problem.');
   if (info.reports > 1) notes.push(`This log has ${info.reports} reports. Only the first is decoded, because later ones are often a result of it.`);
   if (info.gdbRegs) notes.push('The CPU registers look like GDB output. If you stopped inside the fault handler, PC and LR belong to the handler. Read the saved ones from the stack frame instead.');
