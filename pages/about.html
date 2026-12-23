@@ -6,10 +6,10 @@ path: about/
 nav: About
 ---
 <h1>About DecodeBench</h1>
-<p class="lead">Three decoders for problems that come up when you bring up a connected device: it crashes, it does not get on the network, or TLS fails.</p>
+<p class="lead">Seven decoders for problems that come up when you bring up a connected device: it crashes, it stays silent on the bus, it does not get on the network, TLS fails, or the bootloader refuses an update.</p>
 
 <h2 id="privacy">Your data stays in your browser</h2>
-<p>The decoders are JavaScript that runs on your computer. Logs, certificates and keys are not uploaded or stored on a server. There are no accounts, cookies, analytics or ads.</p>
+<p>The decoders are JavaScript that runs on your computer. Logs, certificates, keys and firmware files are not uploaded or stored on a server. There are no accounts, cookies, analytics or ads.</p>
 <p>You do not have to take this on trust:</p>
 <ul>
   <li>Open the network tab of your browser's developer tools, then paste something. No request is sent.</li>
@@ -23,6 +23,10 @@ nav: About
   <li><strong>Crash decoder:</strong> test programs and Zephyr builds are made to crash on emulated Cortex-M3, M4 and M33 cores, and the decoder must name each cause correctly. It is also tested with log formats that engineers posted in forums. Bit positions are compared with Arm's CMSIS headers.</li>
   <li><strong>Modem decoder:</strong> cause names and error numbers are compared with the tables in Wireshark and ModemManager. Every possible timer value is compared with the tables in Nordic's nRF Connect SDK. Real replies from Nordic and Quectel modems are part of the tests.</li>
   <li><strong>Certificate checker:</strong> every field is compared with OpenSSL on more than 600 certificates and 190 revocation lists. They include public root certificates and the NIST test suite of valid and deliberately broken certificates.</li>
+  <li><strong>Modbus and SunSpec:</strong> thousands of generated exchanges are compared with the pymodbus library, and every value of all SunSpec models with the library of the SunSpec Alliance.</li>
+  <li><strong>UART decoder:</strong> a separate simulator sends text through a receiver with clock errors, pauses and framing errors. The decoder must find the real rate or say that it is not known. Binary data must not be taken for text.</li>
+  <li><strong>TLS errors:</strong> the codes are read from the source code of each library, and every possible number is compared with <code>mbedtls_strerror()</code>.</li>
+  <li><strong>MCUboot:</strong> images signed with imgtool in every supported way must get the same verdict as from <code>imgtool verify</code>.</li>
 </ul>
 <p>A decoder explains what the log says. It cannot see your code, so treat the suggestions as places to look first.</p>
 

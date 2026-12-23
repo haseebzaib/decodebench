@@ -22,7 +22,8 @@ export function handOff(key) { try { const v = sessionStorage.getItem(key); if (
 // Input box, examples, files, and the browser's Back button.
 // A page has a start view and a result view. Opening an example or pasting text adds one
 // history entry, so Back always returns to the start view.
-export function setup({ samples = {}, onChange, binary, key }) {
+// samples: text, or { bytes, name } for a binary file. binary(data) says whether a file is kept as bytes.
+export function setup({ samples = {}, onChange, binary, key, max = 5e6 }) {
   const box = $('#input'), out = $('#out'), bar = $('#bar'), start = [...out.childNodes]; let bytes = null, timer, kept = null, pushed = false;
   const names = {}; document.querySelectorAll('[data-sample]').forEach(b => { names[b.dataset.sample] ??= b.dataset.name || b.textContent.trim(); });
   const inResult = () => location.hash.length > 1 && (location.hash === '#log' || location.hash.startsWith('#example-'));
@@ -30,7 +31,8 @@ export function setup({ samples = {}, onChange, binary, key }) {
   const showStart = () => { bytes = null; box.value = ''; bar.hidden = true; onChange(null); out.replaceChildren(...start); };
   const showResult = title => { bar.hidden = false; $('#bar-title').textContent = title; run(); if (matchMedia('(max-width: 959px)').matches) bar.scrollIntoView({ block: 'start' }); };
   const enter = hash => { if (inResult()) history.replaceState(null, '', hash); else { history.pushState(null, '', hash); pushed = true; } };
-  const example = k => { bytes = null; box.value = samples[k]; showResult(`Example: ${names[k]}`); };
+  const label = (name, n) => `(${name}, ${n} bytes, binary)`;
+  const example = k => { const s = samples[k]; if (typeof s === 'string') { bytes = null; box.value = s; } else { bytes = s.bytes; box.value = label(s.name, s.bytes.length); } showResult(`Example: ${names[k]}`); };
   const typed = () => { kept = { bytes, text: box.value }; if (location.hash !== '#log') { enter('#log'); showResult('Result'); } else run(); };
   const reset = () => { if (inResult() && pushed) history.back(); else { history.replaceState(null, '', location.pathname + location.search); showStart(); } };
   const follow = () => {
@@ -47,9 +49,9 @@ export function setup({ samples = {}, onChange, binary, key }) {
     if (!file) return;
     // Never leave the result of the previous input next to a file that was not read
     const refuse = why => { clearTimeout(timer); bytes = null; box.value = ''; bar.hidden = false; $('#bar-title').textContent = file.name; onChange(null); out.replaceChildren(h('p', { class: 'err' }, why)); };
-    if (file.size > 5e6) { refuse('This file is larger than 5 MB. Paste only the part you need.'); return; }
+    if (file.size > max) { refuse(`This file is larger than ${max / 1e6} MB. Load only the part you need.`); return; }
     const data = new Uint8Array(await file.arrayBuffer());
-    if (binary && data[0] === 48) { bytes = data; box.value = `(${file.name}, ${data.length} bytes, binary)`; } else { bytes = null; box.value = new TextDecoder().decode(data); }
+    if (data.length && binary && binary(data)) { bytes = data; box.value = label(file.name, data.length); } else { bytes = null; box.value = new TextDecoder().decode(data); }
     if (!bytes && !box.value.trim()) { refuse('This file is empty.'); return; }
     typed();
   };

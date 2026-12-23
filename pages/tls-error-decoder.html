@@ -1,0 +1,45 @@
+---
+title: TLS error decoder: mbedTLS -0x2700, -0x7780 and ESP-TLS codes
+description: Paste an mbedTLS, ESP-TLS or OpenSSL error from your device log. See what it means, the usual cause, and what to check.
+script: page-tls.js
+path: tls-error-decoder/
+nav: TLS errors
+---
+<h1>TLS error decoder</h1>
+<p class="lead">Find out what a code such as -0x2700 means, and why the secure connection failed.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Error code or log</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="mbedtls_ssl_handshake returned -0x2700"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="untrusted">certificate not trusted</button>  <button type="button" data-sample="alert">alert from the server</button>  <button type="button" data-sample="memory">out of memory</button> </div>
+    <p class="local">Nothing you paste leaves this page. <a href="{{root}}about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>When TLS fails, a small device often prints only a number. This page looks it up in the source code of Mbed TLS, ESP-IDF and OpenSSL, and explains the usual cause and what to check.</p>
+<div class="pair"><p>You paste</p><pre>mbedtls_ssl_handshake returned -0x4290</pre><p>You get</p><strong>The device ran out of memory</strong></div>
+<h3>How to use it</h3>
+<ol><li>Paste the code, or better all log lines around the failed connection.</li><li>Read the reason at the top. If several lines have a code, the most exact one comes first.</li><li>Check the points below it one by one.</li></ol>
+<p>Codes work as <code>-0x2700</code>, <code>0x2700</code>, <code>-9984</code> or by name.</p>
+<p><button type="button" data-sample="untrusted" data-name="certificate not trusted">Show me an example</button></p>
+</div></div></div>
+</div>
+
+<h2 id="two-parts">Codes with two parts</h2>
+<p>Mbed TLS often adds two codes. The high part says what failed, and the low part says why. For example, <code>-0x4290</code> is <code>0x4280</code>, "the RSA public key operation failed", plus <code>0x0010</code>, "memory allocation failed". So the real problem is memory, not RSA.</p>
+
+<h2 id="flags">Certificate verification flags</h2>
+<p>After <code>-0x2700</code>, call <code>mbedtls_ssl_get_verify_result()</code>. It returns one or more of these flags added together.</p>
+{{flag-table}}
+
+<h2 id="alerts">TLS alerts</h2>
+<p>An alert is the reason that one side sends before it closes the connection. After <code>-0x7780</code>, the alert number is in the debug log of Mbed TLS, or in the log of the server.</p>
+{{alert-table}}
+
+<h2 id="codes">Mbed TLS error codes</h2>
+<p>From the source code of version 2.28 and 3.6. If the meaning changed, the version is given. The numbers are negative in your log.</p>
+{{mbed-table}}
+
+<h2 id="esp">ESP-TLS codes</h2>
+{{esp-table}}

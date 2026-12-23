@@ -4,6 +4,12 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { CFSR, HFSR } from '../public/js/fault.js';
 import { STAT, EMM } from '../public/js/modem.js';
+import { EXCEPTIONS, FUNCTIONS } from '../public/js/modbus.js';
+import { MODELS } from '../public/js/sunspec-models.js';
+import { charName } from '../public/js/uart.js';
+import { MBED, FLAGS, ALERTS, ESP, alertText } from '../public/js/tls.js';
+import { TLVS } from '../public/js/mcuboot.js';
+import { EXAMPLES } from '../public/js/mcuboot-keys.js';
 const root = new URL('..', import.meta.url), site = (process.env.SITE_URL || '').replace(/\/$/, '');
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const table = (head, rows) => `<div class="tablewrap"><table><thead><tr>${head.map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>\n${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('\n')}\n</tbody></table></div>`;
@@ -12,12 +18,22 @@ const parts = {
   'cfsr-table': table(['Bit', 'Name', 'CFSR value', 'Meaning'], CFSR.map(b => [b.bit, `<code>${b.name}</code>`, `<code>${hex(b.bit)}</code>`, esc(b.text)])),
   'hfsr-table': table(['Bit', 'Name', 'HFSR value', 'Meaning'], HFSR.map(b => [b.bit, `<code>${b.name}</code>`, `<code>${hex(b.bit)}</code>`, esc(b.text)])),
   'stat-table': table(['Status', 'Meaning'], Object.entries(STAT).map(([k, v]) => [k, esc(v)])),
+  'exception-table': table(['Code', 'Name', 'Meaning', 'What to check'], Object.entries(EXCEPTIONS).map(([k, v]) => [k, esc(v[0]), esc(v[1]), esc(v[2].join(' '))])),
+  'function-table': table(['Code', 'Hex', 'Name'], Object.entries(FUNCTIONS).map(([k, v]) => [k, `<code>${(+k).toString(16).toUpperCase().padStart(2, '0')}</code>`, esc(v)])),
+  'model-count': String(Object.keys(MODELS).length), 'example-count': String(EXAMPLES.length),
+  'rate-table': table(['Baud', 'One bit', 'One character (8N1)'], [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map(b => [b, `${+(1e6 / b).toPrecision(4)} \u00b5s`, b < 9600 ? `${+(1e4 / b).toPrecision(3)} ms` : `${+(1e7 / b).toPrecision(4)} \u00b5s`])),
+  'ascii-table': `<div class="ascii">${[0, 32, 64, 96].map(s => table(['Dec', 'Hex', 'Char'], Array.from({ length: 32 }, (_, i) => [s + i, `<code>${(s + i).toString(16).toUpperCase().padStart(2, '0')}</code>`, esc(charName(s + i))]))).join('')}</div>`,
+  'flag-table': table(['Flag', 'Name', 'Meaning'], FLAGS.map(([v, n, t]) => [`<code>0x${v.toString(16).padStart(4, '0')}</code>`, `<code>${n}</code>`, esc(t.replace(/\.$/, ''))])),
+  'alert-table': table(['Alert', 'Name', 'Usual meaning on a device'], ALERTS.map(([v, n]) => [v, n.toLowerCase(), esc(alertText(v) || '')])),
+  'mbed-table': table(['Code', 'Name', 'Text in the source code'], [...MBED].sort((a, b) => b[0] - a[0] || (a[3] || 0) - (b[3] || 0)).map(([v, n, t, only]) => [`<code>-0x${v.toString(16).toUpperCase().padStart(4, '0')}</code>`, `<code>${n}</code>`, esc(t) + (only ? ` (version ${only === 2 ? '2.28' : '3.6'})` : '')])),
+  'esp-table': table(['Code', 'Name'], ESP.map(([v, n]) => [`<code>0x${v.toString(16)}</code>`, `<code>${n}</code>`])),
+  'tlv-table': table(['Type', 'Name', 'Content'], Object.entries(TLVS).map(([k, v]) => [`<code>0x${(+k).toString(16).padStart(2, '0')}</code>`, `<code>${v[0]}</code>`, esc(v[1])])),
   'emm-table': table(['Cause', 'Name in the standard', 'What it means', 'What to try'], Object.entries(EMM).map(([k, v]) => [k, ...v.map(esc)])),
 };
-const nav = [['hardfault-decoder/', 'HardFault'], ['at-command-decoder/', 'Modem log'], ['certificate-checker/', 'Certificate'], ['about/', 'About']];
+const nav = [['hardfault-decoder/', 'HardFault'], ['at-command-decoder/', 'Modem log'], ['modbus-decoder/', 'Modbus'], ['uart-decoder/', 'UART'], ['tls-error-decoder/', 'TLS errors'], ['certificate-checker/', 'Certificate'], ['mcuboot-image-checker/', 'MCUboot'], ['about/', 'About']];
 const mark = '<svg viewBox="0 0 58 14" aria-hidden="true">' + [...'11011011'].map((b, i) => `<rect x="${i * 7 + (i > 3 ? 2 : 0) + .5}" y=".5" width="5" height="13" fill="${b === '1' ? '#ffe14d' : '#fff'}" stroke="#18222d"/>`).join('') + '</svg>';
 const urls = [];
-for (const file of ['index', 'hardfault-decoder', 'at-command-decoder', 'certificate-checker', 'about', '404']) {
+for (const file of ['index', 'hardfault-decoder', 'at-command-decoder', 'modbus-decoder', 'uart-decoder', 'tls-error-decoder', 'certificate-checker', 'mcuboot-image-checker', 'about', '404']) {
   const src = readFileSync(new URL(`pages/${file}.html`, root), 'utf8'), [, front, body] = src.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   const meta = Object.fromEntries(front.split('\n').map(l => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]));
   const flat = file === 'index' || file === '404', up = file === '404' ? (site ? '/' : './') : flat ? './' : '../';
@@ -50,7 +66,7 @@ ${content.trim()}
 ${meta.script ? '<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>\n' : ''}</div></main>
 <footer><div class="wrap">
 <p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
-<p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
+<p>Not affiliated with Arm, Espressif, Nordic Semiconductor, Quectel, the Modbus Organization, the SunSpec Alliance, or the Zephyr, Mbed TLS and MCUboot projects.</p>
 </div></footer>
 </body>
 </html>

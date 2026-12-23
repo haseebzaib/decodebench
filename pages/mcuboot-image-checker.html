@@ -1,0 +1,50 @@
+---
+title: MCUboot image checker: header, hash, signature and version
+description: Load a signed firmware file and check it: version, hash, signature, key and swap state. The file stays in your browser.
+script: page-mcuboot.js
+path: mcuboot-image-checker/
+nav: MCUboot
+---
+<h1>MCUboot image checker</h1>
+<p class="lead">Check a signed firmware file before you flash it or send it out as an update.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Signed .bin or .hex file</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Load a file or drop it here"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
+    <div class="opts wide"><label for="key">Your public key (optional)<textarea id="key" class="short" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PUBLIC KEY-----"></textarea></label></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="example">signed with the example key</button>  <button type="button" data-sample="damaged">damaged file</button>  <button type="button" data-sample="update">image with extra records</button> </div>
+    <p class="local">Nothing you paste leaves this page. <a href="{{root}}about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>MCUboot starts only firmware that carries a valid header, hash and signature. This page reads the signed file and checks the same things, so you see why a device refuses an update.</p>
+<div class="pair"><p>You load</p><pre>zephyr.signed.bin</pre><p>You get</p><strong>Signed with a public example key</strong></div>
+<h3>How to use it</h3>
+<ol><li>Load the signed file from your build: <code>.bin</code>, <code>.hex</code>, or a dump of a flash slot.</li><li>To check the signature, paste your public key. Create it with <code>imgtool getpub -k key.pem -e pem</code>.</li><li>Read the result, then the header and all records below it.</li></ol>
+<p>The firmware is not uploaded. Never paste a private key into a website, this one included.</p>
+<p><button type="button" data-sample="example" data-name="signed with the example key">Show me an example</button></p>
+</div></div></div>
+</div>
+
+<h2 id="example-key">The example key problem</h2>
+<p>MCUboot comes with keys for testing, for example <code>root-rsa-2048.pem</code> and <code>root-ec-p256.pem</code>. Their private parts are in the public repository. A product that still uses one accepts firmware from anyone. This page compares every image with all {{example-count}} example keys and warns you.</p>
+
+<h2 id="layout">What is in a signed image</h2>
+<div class="tablewrap"><table><thead><tr><th scope="col">Part</th><th scope="col">Content</th></tr></thead><tbody>
+<tr><td>Header</td><td>32 bytes: magic number <code>0x96F3B83D</code>, sizes, flags and version. Filled up to the start of the vector table</td></tr>
+<tr><td>Firmware</td><td>Your program, starting with its vector table</td></tr>
+<tr><td>Protected records</td><td>Optional. Covered by the hash, for example the security counter</td></tr>
+<tr><td>Records</td><td>Hash, hash of the public key, and signature</td></tr>
+<tr><td>Slot trailer</td><td>At the end of the flash slot, not of the file. It says whether to test or keep the image</td></tr></tbody></table></div>
+
+<h2 id="refused">Why MCUboot refuses an image</h2>
+<ul>
+  <li><strong>"Image in the primary slot is not valid".</strong> The hash or signature is wrong. Often the bootloader has another key than the one that signed the application.</li>
+  <li><strong>The update is ignored after a reset.</strong> The slot trailer is missing. Mark the image for a test start, for example with <code>boot_request_upgrade()</code>.</li>
+  <li><strong>The old firmware comes back.</strong> The new one did not confirm itself. Call <code>boot_write_img_confirmed()</code> after a successful start.</li>
+  <li><strong>The file was cut.</strong> The records are at the end, so a transfer that stops early loses the signature.</li>
+</ul>
+
+<h2 id="tlv">Record types</h2>
+{{tlv-table}}

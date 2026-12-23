@@ -10,7 +10,7 @@ import { decodeModem } from '../public/js/modem.js';
 import { analyse, parseInput, toPem, toC, cName } from '../public/js/x509.js';
 import { detect } from '../public/js/detect.js';
 import { quote } from '../public/js/ui.js';
-import { FAULT, MODEM, CERT } from '../public/js/samples.js';
+import { FAULT, MODEM, CERT, MODBUS, TLS, MCUBOOT } from '../public/js/samples.js';
 const here = new URL('.', import.meta.url), read = f => readFileSync(new URL(f, here), 'utf8');
 const logs = [...readdirSync(new URL('logs/', here)).filter(f => f.endsWith('.txt')).map(f => 'logs/' + f), ...readdirSync(new URL('logs/zephyr/', here)).map(f => 'logs/zephyr/' + f)].map(read).concat(FAULT.zephyr);
 const hexed = s => '0x' + (s >>> 0).toString(16);
@@ -140,6 +140,6 @@ test('exports compile as C and C++, also with reserved names', { skip: spawnSync
 });
 test('home page recognises what each decoder accepts', () => {
   for (const l of [...logs, 'SFSR=0x8', '0x02000000', '02000000', 'BFSR=0x20000', 'Guru Meditation Error: Core 0', '0xe000ed28:\t0x00020000']) assert.deepEqual(detect(l), ['fault'], l); for (const m of Object.values(MODEM)) assert.deepEqual(detect(m), ['modem']); for (const c of Object.values(CERT)) assert.deepEqual(detect(c), ['cert']);
-  assert.deepEqual(detect(FAULT.zephyr + '\n' + MODEM.psm), ['fault', 'modem']); assert.deepEqual(detect('hello world'), []);
+  assert.deepEqual(detect(FAULT.zephyr + '\n' + MODEM.psm), ['fault', 'modem']); for (const m of Object.values(MODBUS)) assert.deepEqual(detect(m), ['modbus']); for (const m of Object.values(TLS)) assert.deepEqual(detect(m), ['tls']); for (const m of Object.values(MCUBOOT)) assert.deepEqual(detect(m.bytes), ['mcuboot']); assert.deepEqual(detect('-0x2700'), ['tls']); assert.deepEqual(detect(read('mcuboot/signed.hex')), ['mcuboot']); assert.deepEqual(detect('hello world'), []);
 });
 test('file names reach the shell as one argument', () => { for (const n of ['firmware.elf', 'build dir/app.elf', "it's.elf", 'a$HOME.elf', 'C:\\build dir\\app.elf', 'x;ls.elf', 'a"b.elf', '`id`.elf', 'end\\']) assert.equal(execFileSync('sh', ['-c', `printf %s ${quote(n)}`], { encoding: 'utf8' }), n, n); });

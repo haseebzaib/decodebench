@@ -1,0 +1,51 @@
+---
+title: Modbus decoder: RTU, TCP and ASCII frames, exceptions, SunSpec
+description: Paste Modbus RTU, TCP or ASCII frames and see what they mean. Explains exceptions, wrong CRCs, missing answers, 32-bit byte orders and SunSpec models.
+script: page-modbus.js
+path: modbus-decoder/
+nav: Modbus
+---
+<h1>Modbus and SunSpec decoder</h1>
+<p class="lead">Find out why a device does not answer, and what its registers say.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Modbus frames or registers</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="TX: 01 03 00 6B 00 03 74 17&#10;RX: 01 83 02 C0 F1"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="exception">exception</button>  <button type="button" data-sample="sunspec">SunSpec inverter</button>  <button type="button" data-sample="crc">wrong CRC</button> </div>
+    <p class="local">Nothing you paste leaves this page. <a href="{{root}}about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>A Modbus frame is a short row of bytes: who is asked, what to do, which registers, and a checksum. This page takes the bytes apart, matches every request with its answer, and tells you what went wrong.</p>
+<div class="pair"><p>You paste</p><pre>01 83 02 C0 F1</pre><p>You get</p><strong>Exception 2: Illegal data address</strong></div>
+<p>For solar inverters, meters and batteries that use SunSpec, it finds the models and shows each value with its name, unit and scale.</p>
+<h3>How to use it</h3>
+<ol><li>Copy the bytes as hex from your terminal, log or logic analyser. Time stamps and words such as TX and RX can stay in.</li><li>Paste both the request and the answer. Then the registers get their addresses.</li><li>Read the summary at the top, then the values below it.</li></ol>
+<p>It also reads the output of <code>mbpoll</code> and plain lists of registers.</p>
+<p><button type="button" data-sample="exception" data-name="exception">Show me an example</button></p>
+</div></div></div>
+</div>
+
+<h2 id="exceptions">Exception codes</h2>
+<p>When a device cannot do what was asked, it answers with the function code plus 0x80, and one of these codes.</p>
+{{exception-table}}
+
+<h2 id="order">32-bit values and byte order</h2>
+<p>A Modbus register has 16 bits. The standard does not say how to store a 32-bit number or a float in two registers, so manufacturers do it in four ways. The number 230.4 as a float looks like this:</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Order</th><th scope="col">Registers</th><th scope="col">Other names</th></tr></thead><tbody>
+<tr><td><code>A B C D</code></td><td><code>4366 6666</code></td><td>big-endian, SunSpec</td></tr><tr><td><code>C D A B</code></td><td><code>6666 4366</code></td><td>word swap</td></tr><tr><td><code>B A D C</code></td><td><code>6643 6666</code></td><td>byte swap</td></tr><tr><td><code>D C B A</code></td><td><code>6666 6643</code></td><td>little-endian</td></tr></tbody></table></div>
+<p>The decoder shows all four. The row with a sensible value is the right one.</p>
+
+<h2 id="address">Why the address is often off by one</h2>
+<p>Manuals often count from 1 and put the register type in front, so the first holding register is 40001. In the frame, the same register has address 0. If a device answers with exception 2, try one address lower.</p>
+
+<h2 id="crc">The CRC</h2>
+<p>RTU frames end with a CRC-16. Start with 0xFFFF, use the polynomial 0xA001, and include every byte before the CRC. The low byte is sent first. A device that receives a wrong CRC does not answer at all, so a wrong CRC looks like a missing device.</p>
+
+<h2 id="functions">Functions</h2>
+{{function-table}}
+
+<h2 id="sunspec">SunSpec</h2>
+<p>SunSpec gives solar inverters, meters and batteries a common register layout. The block starts with the text <code>SunS</code> (5375 6E53) at address 40000, 50000 or 0. After it come the models, each with its number and length, and at the end the number 0xFFFF. This page knows all {{model-count}} models that the SunSpec Alliance publishes. Models from 64000 up belong to manufacturers and are listed without their content.</p>
+<p class="small">The model definitions come from <a href="https://github.com/sunspec/models">github.com/sunspec/models</a>, Apache License 2.0.</p>

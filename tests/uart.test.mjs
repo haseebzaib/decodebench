@@ -1,0 +1,20 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
+import { decodeUart, readInput } from '../public/js/uart-report.js'; import { UART } from '../public/js/samples.js';
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join(' '), cases = JSON.parse(readFileSync(new URL('uart/cases.json', import.meta.url))), T = (t, ...a) => decodeUart(t, ...a).summary[0].title.replace(/\u00a0/g, '');
+test('simulated receivers: the right rate, or no claim', () => {
+  let found = 0, near = 0;
+  for (const c of cases) { if (c.b.length < 6 || c.b.every(x => x === c.b[0])) continue; const r = decodeUart(hex(c.b), c.R); const m = `${c.B} read at ${c.R}, ${c.fmt}, ${c.mode}, inverted ${c.inv}: ${r.summary[0].title}`; const q = c.B / c.R, easy = q > .19 && q < 1.05 && c.b.length > 20; if (easy) near++; if (!r.good) continue;
+    if (easy) found++; const a = r.guess?.groups[0]; if (!a) { assert.equal(c.B, c.R, m); assert.equal(c.inv, false, m); } else { assert.ok(Math.abs(a.baud / c.B - 1) < .05, m); if (a.inverted !== null) assert.equal(a.inverted, c.inv, m); } }
+  assert.ok(found / near > .75, `${found} of ${near}`);
+});
+test('binary data is never explained as text', () => {
+  let s = 7; const R = n => { s = (s * 1103515245 + 12345) & 0x7fffffff; return (s >> 8) % n; }, make = { random: () => Array.from({ length: 12 + R(80) }, () => R(256)), sensor: () => Array.from({ length: 4 + R(8) }, () => [0xaa, 0x55, 1, R(4), R(256), 0, R(30), R(256)]).flat(), small: () => Array.from({ length: 15 + R(60) }, () => R(16)), floats: () => Array.from({ length: 14 }, () => { const b = Buffer.alloc(4); b.writeFloatLE(20 + R(900) / 100); return [...b]; }).flat() };
+  for (const [k, f] of Object.entries(make)) for (let i = 0; i < 4; i++) { const b = f(); assert.ok(!decodeUart(hex(b), [115200, 9600][i & 1]).good, `${k} ${hex(b)}`); }
+});
+test('examples on the page', () => { assert.equal(T(UART.baud), 'The sender probably uses 57600 baud'); assert.equal(T(UART.parity), 'The sender uses 7E1'); const c = decodeUart(UART.clock); assert.match(c.summary[0].title.replace(/\u00a0/g, ''), /about 8[5-8]000 baud/); assert.match(c.summary[0].text, /12 MHz crystal where the firmware expects 16 MHz/); assert.equal(T(UART.edges), '9600 baud, 8N1'); });
+test('right settings', () => { assert.equal(T('Hello world, all good\r\n'), 'Your settings are right'); assert.equal(T(hex(Buffer.from('+0024.61,+0025.02,+0019.88\r\n'))), 'Your settings are right'); assert.equal(T('01 03 04 00 0A 01 02 DA 60 01 03 00 00 00 02 C4 0B'), 'Your settings are right'); });
+test('edge times: every rate and format', () => {
+  const wave = (text, B, f, inv) => { let t = .001, lv = 1; const e = [[0, 1 ^ inv]], put = b => { if (b !== lv) { e.push([t, b ^ inv]); lv = b; } t += 1 / B; }; for (const ch of text) { const c = ch.charCodeAt(0); let p = 0; put(0); for (let i = 0; i < +f[0]; i++) { put(c >> i & 1); p ^= c >> i & 1; } if (f[1] !== 'N') put(f[1] === 'E' ? p : p ^ 1); put(1); if (ch === ' ') t += 23.7 / B; } return e.map(([a, b]) => `${(Math.round(a * 24e6) / 24e6).toFixed(9)},${b}`).join('\n'); };
+  for (const B of [300, 1200, 9600, 19200, 57600, 115200, 460800, 921600]) for (const f of ['8N1', '7E1', '7O1', '8E1', '8O1']) for (const inv of [0, 1]) { const r = decodeUart(wave('Hello world, this is test 123\r\n', B, f, inv)); assert.equal(r.summary[0].title.replace(/\u00a0/g, ''), `${B} baud, ${f}${inv ? ', inverted' : ''}`); assert.equal(Buffer.from(r.bytes).toString(), 'Hello world, this is test 123\r\n'); }
+});
+test('ways to paste', () => { const want = [0x80, 0x98, 0x66, 0x06]; for (const t of ['80 98 66 06', '80986606', '0x80, 0x98, 0x66, 0x06', '\\x80\\x98\\x66\\x06', '80:98:66:06']) assert.deepEqual([...readInput(t).bytes], want, t); assert.equal(readInput('abc \ufffd').lost, true); assert.equal(T('8.68us'), 'Probably 115200 baud'); assert.equal(T('104 \u00b5s'), 'Probably 9600 baud'); assert.equal(T('00 00 00 00 00 00 00'), 'Every byte is 00'); assert.equal(T('01 02'), 'Too few bytes'); assert.equal(readInput('\u20ac\u00ff').bytes[0], 0x80); });

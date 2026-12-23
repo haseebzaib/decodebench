@@ -1,0 +1,162 @@
+badsig.bin|none|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+badsig.bin|root-rsa-2048|No signature found for the given key 
+badsig.bin|root-rsa-3072|No signature found for the given key 
+badsig.bin|root-ec-p256|No signature found for the given key 
+badsig.bin|root-ec-p384|Key type does not match TLV record 
+badsig.bin|root-ed25519|No signature found for the given key 
+changed.bin|none|Image has an invalid hash 
+changed.bin|root-rsa-2048|Image has an invalid hash 
+changed.bin|root-rsa-3072|Image has an invalid hash 
+changed.bin|root-ec-p256|Image has an invalid hash 
+changed.bin|root-ec-p384|Key type does not match TLV record 
+changed.bin|root-ed25519|Image has an invalid hash 
+confirm.bin|none|Image was correctly validated Image version: 1.0.0+0 Image digest: 1c49e3eabc6606ac6f599e66336ac8fd9d940c6f36b388551e5dace36731d513 
+confirm.bin|root-rsa-2048|No signature found for the given key 
+confirm.bin|root-rsa-3072|No signature found for the given key 
+confirm.bin|root-ec-p256|Image was correctly validated Image version: 1.0.0+0 Image digest: 1c49e3eabc6606ac6f599e66336ac8fd9d940c6f36b388551e5dace36731d513 
+confirm.bin|root-ec-p384|Key type does not match TLV record 
+confirm.bin|root-ed25519|No signature found for the given key 
+confirm32.bin|none|Image was correctly validated Image version: 1.0.0+0 Image digest: 1c49e3eabc6606ac6f599e66336ac8fd9d940c6f36b388551e5dace36731d513 
+confirm32.bin|root-rsa-2048|No signature found for the given key 
+confirm32.bin|root-rsa-3072|No signature found for the given key 
+confirm32.bin|root-ec-p256|Image was correctly validated Image version: 1.0.0+0 Image digest: 1c49e3eabc6606ac6f599e66336ac8fd9d940c6f36b388551e5dace36731d513 
+confirm32.bin|root-ec-p384|Key type does not match TLV record 
+confirm32.bin|root-ed25519|No signature found for the given key 
+cut.bin|none|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+cut.bin|root-rsa-2048|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+cut.bin|root-rsa-3072|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+cut.bin|root-ec-p256|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+cut.bin|root-ec-p384|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+cut.bin|root-ed25519|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+cut_tlv.bin|none|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+cut_tlv.bin|root-rsa-2048|No signature found for the given key 
+cut_tlv.bin|root-rsa-3072|No signature found for the given key 
+cut_tlv.bin|root-ec-p256|No signature found for the given key 
+cut_tlv.bin|root-ec-p384|Key type does not match TLV record 
+cut_tlv.bin|root-ed25519|No signature found for the given key 
+encrypted.bin|none|Image has an invalid hash 
+encrypted.bin|root-rsa-2048|Image has an invalid hash 
+encrypted.bin|root-rsa-3072|Image has an invalid hash 
+encrypted.bin|root-ec-p256|Image has an invalid hash 
+encrypted.bin|root-ec-p384|Key type does not match TLV record 
+encrypted.bin|root-ed25519|Image has an invalid hash 
+ex_root-ec-p256.bin|none|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+ex_root-ec-p256.bin|root-rsa-2048|No signature found for the given key 
+ex_root-ec-p256.bin|root-rsa-3072|No signature found for the given key 
+ex_root-ec-p256.bin|root-ec-p256|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+ex_root-ec-p256.bin|root-ec-p384|Key type does not match TLV record 
+ex_root-ec-p256.bin|root-ed25519|No signature found for the given key 
+ex_root-ec-p384.bin|none|Image was correctly validated Image version: 1.2.3+4 Image digest: 65626e2ca89a521c2543fbdd4af7252b7ca7c5a85b3ade8a2d8fc0c3866c0c42c99660a3140410b27c18c487b3ba4c9d 
+ex_root-ec-p384.bin|root-rsa-2048|Key type does not match TLV record 
+ex_root-ec-p384.bin|root-rsa-3072|Key type does not match TLV record 
+ex_root-ec-p384.bin|root-ec-p256|Key type does not match TLV record 
+ex_root-ec-p384.bin|root-ec-p384|Image was correctly validated Image version: 1.2.3+4 Image digest: 65626e2ca89a521c2543fbdd4af7252b7ca7c5a85b3ade8a2d8fc0c3866c0c42c99660a3140410b27c18c487b3ba4c9d 
+ex_root-ec-p384.bin|root-ed25519|Key type does not match TLV record 
+ex_root-ed25519.bin|none|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+ex_root-ed25519.bin|root-rsa-2048|No signature found for the given key 
+ex_root-ed25519.bin|root-rsa-3072|No signature found for the given key 
+ex_root-ed25519.bin|root-ec-p256|No signature found for the given key 
+ex_root-ed25519.bin|root-ec-p384|Key type does not match TLV record 
+ex_root-ed25519.bin|root-ed25519|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+ex_root-rsa-2048.bin|none|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+ex_root-rsa-2048.bin|root-rsa-2048|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+ex_root-rsa-2048.bin|root-rsa-3072|No signature found for the given key 
+ex_root-rsa-2048.bin|root-ec-p256|No signature found for the given key 
+ex_root-rsa-2048.bin|root-ec-p384|Key type does not match TLV record 
+ex_root-rsa-2048.bin|root-ed25519|No signature found for the given key 
+ex_root-rsa-3072.bin|none|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+ex_root-rsa-3072.bin|root-rsa-2048|No signature found for the given key 
+ex_root-rsa-3072.bin|root-rsa-3072|Image was correctly validated Image version: 1.2.3+4 Image digest: efd55bdedc02e59355d305de5458723582bf9b42d23a538fbfe65ec3d55ef26d 
+ex_root-rsa-3072.bin|root-ec-p256|No signature found for the given key 
+ex_root-rsa-3072.bin|root-ec-p384|Key type does not match TLV record 
+ex_root-rsa-3072.bin|root-ed25519|No signature found for the given key 
+merged.bin|none|Invalid image magic; is this an MCUboot image? 
+merged.bin|root-rsa-2048|Invalid image magic; is this an MCUboot image? 
+merged.bin|root-rsa-3072|Invalid image magic; is this an MCUboot image? 
+merged.bin|root-ec-p256|Invalid image magic; is this an MCUboot image? 
+merged.bin|root-ec-p384|Invalid image magic; is this an MCUboot image? 
+merged.bin|root-ed25519|Invalid image magic; is this an MCUboot image? 
+notlv.bin|none|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+notlv.bin|root-rsa-2048|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+notlv.bin|root-rsa-3072|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+notlv.bin|root-ec-p256|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+notlv.bin|root-ec-p384|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+notlv.bin|root-ed25519|Traceback (most recent call last):   File "/usr/local/bin/imgtool", line 6, in <module>     sys.exit(imgtool())              ~~~~~~~^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1631, in __call__     return self.main(*args, **kwargs)            ~~~~~~~~~^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1552, in main     rv = self.invoke(ctx)   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 2032, in invoke     return _process_result(sub_ctx.command.invoke(sub_ctx))                            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1415, in invoke     return ctx.invoke(self.callback, **ctx.params)            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/click/core.py", line 910, in invoke     return callback(*args, **kwargs)   File "/usr/local/lib/python3.13/site-packages/imgtool/main.py", line 284, in verify     ret, version, digest, signature = image.Image.verify(imgfile, key)                                       ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^   File "/usr/local/lib/python3.13/site-packages/imgtool/image.py", line 927, in verify     magic, tlv_tot = struct.unpack('HH', tlv_info)                      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^ struct.error: unpack requires a buffer of 4 bytes 
+own_ecdsa-p256.bin|none|Image was correctly validated Image version: 2.0.1+0 Image digest: cebd98d800935660aae2645375fcec12ec4ba08f91d18c07940b6726c49d5518 
+own_ecdsa-p256.bin|root-rsa-2048|No signature found for the given key 
+own_ecdsa-p256.bin|root-rsa-3072|No signature found for the given key 
+own_ecdsa-p256.bin|root-ec-p256|No signature found for the given key 
+own_ecdsa-p256.bin|root-ec-p384|Key type does not match TLV record 
+own_ecdsa-p256.bin|root-ed25519|No signature found for the given key 
+own_ecdsa-p384.bin|none|Image was correctly validated Image version: 2.0.1+0 Image digest: 9f509e1c9ae8fa7f9e5ba053732f94cb53d1d7255e9d3891ea02aaa64ade73b9ca8dd024dcb2e1cd2a1b919abaa05bd6 
+own_ecdsa-p384.bin|root-rsa-2048|Key type does not match TLV record 
+own_ecdsa-p384.bin|root-rsa-3072|Key type does not match TLV record 
+own_ecdsa-p384.bin|root-ec-p256|Key type does not match TLV record 
+own_ecdsa-p384.bin|root-ec-p384|No signature found for the given key 
+own_ecdsa-p384.bin|root-ed25519|Key type does not match TLV record 
+own_ed25519.bin|none|Image was correctly validated Image version: 2.0.1+0 Image digest: cebd98d800935660aae2645375fcec12ec4ba08f91d18c07940b6726c49d5518 
+own_ed25519.bin|root-rsa-2048|No signature found for the given key 
+own_ed25519.bin|root-rsa-3072|No signature found for the given key 
+own_ed25519.bin|root-ec-p256|No signature found for the given key 
+own_ed25519.bin|root-ec-p384|Key type does not match TLV record 
+own_ed25519.bin|root-ed25519|No signature found for the given key 
+own_ed512.bin|none|Image was correctly validated Image version: 2.0.1+0 Image digest: 29008ffb4f2aa68830bd7478a2e2a83eaee48ebfb265e28faa906bc6723ee34ea869f06d9a86f066448dd626dadc0172d49a991341d4841d07cd027abe612c44 
+own_ed512.bin|root-rsa-2048|Key type does not match TLV record 
+own_ed512.bin|root-rsa-3072|Key type does not match TLV record 
+own_ed512.bin|root-ec-p256|Key type does not match TLV record 
+own_ed512.bin|root-ec-p384|Key type does not match TLV record 
+own_ed512.bin|root-ed25519|No signature found for the given key 
+own_fullkey.bin|none|Image was correctly validated Image version: 2.0.1+0 Image digest: cebd98d800935660aae2645375fcec12ec4ba08f91d18c07940b6726c49d5518 
+own_fullkey.bin|root-rsa-2048|No signature found for the given key 
+own_fullkey.bin|root-rsa-3072|No signature found for the given key 
+own_fullkey.bin|root-ec-p256|No signature found for the given key 
+own_fullkey.bin|root-ec-p384|Key type does not match TLV record 
+own_fullkey.bin|root-ed25519|No signature found for the given key 
+own_pure.bin|none|Image was correctly validated Image version: 2.0.1+0 Image digest: 29008ffb4f2aa68830bd7478a2e2a83eaee48ebfb265e28faa906bc6723ee34ea869f06d9a86f066448dd626dadc0172d49a991341d4841d07cd027abe612c44 
+own_pure.bin|root-rsa-2048|Key type does not match TLV record 
+own_pure.bin|root-rsa-3072|Key type does not match TLV record 
+own_pure.bin|root-ec-p256|Key type does not match TLV record 
+own_pure.bin|root-ec-p384|Key type does not match TLV record 
+own_pure.bin|root-ed25519|No signature found for the given key 
+own_rsa-2048.bin|none|Image was correctly validated Image version: 2.0.1+0 Image digest: cebd98d800935660aae2645375fcec12ec4ba08f91d18c07940b6726c49d5518 
+own_rsa-2048.bin|root-rsa-2048|No signature found for the given key 
+own_rsa-2048.bin|root-rsa-3072|No signature found for the given key 
+own_rsa-2048.bin|root-ec-p256|No signature found for the given key 
+own_rsa-2048.bin|root-ec-p384|Key type does not match TLV record 
+own_rsa-2048.bin|root-ed25519|No signature found for the given key 
+own_rsa-3072.bin|none|Image was correctly validated Image version: 2.0.1+0 Image digest: cebd98d800935660aae2645375fcec12ec4ba08f91d18c07940b6726c49d5518 
+own_rsa-3072.bin|root-rsa-2048|No signature found for the given key 
+own_rsa-3072.bin|root-rsa-3072|No signature found for the given key 
+own_rsa-3072.bin|root-ec-p256|No signature found for the given key 
+own_rsa-3072.bin|root-ec-p384|Key type does not match TLV record 
+own_rsa-3072.bin|root-ed25519|No signature found for the given key 
+pad.bin|none|Image was correctly validated Image version: 1.0.0+0 Image digest: 1c49e3eabc6606ac6f599e66336ac8fd9d940c6f36b388551e5dace36731d513 
+pad.bin|root-rsa-2048|No signature found for the given key 
+pad.bin|root-rsa-3072|No signature found for the given key 
+pad.bin|root-ec-p256|Image was correctly validated Image version: 1.0.0+0 Image digest: 1c49e3eabc6606ac6f599e66336ac8fd9d940c6f36b388551e5dace36731d513 
+pad.bin|root-ec-p384|Key type does not match TLV record 
+pad.bin|root-ed25519|No signature found for the given key 
+plain.bin|none|Invalid image magic; is this an MCUboot image? 
+plain.bin|root-rsa-2048|Invalid image magic; is this an MCUboot image? 
+plain.bin|root-rsa-3072|Invalid image magic; is this an MCUboot image? 
+plain.bin|root-ec-p256|Invalid image magic; is this an MCUboot image? 
+plain.bin|root-ec-p384|Invalid image magic; is this an MCUboot image? 
+plain.bin|root-ed25519|Invalid image magic; is this an MCUboot image? 
+protected.bin|none|Image was correctly validated Image version: 1.0.0+0 Image digest: dfe1bb2676b2ff28978a771dd0bad2071768a67621a0d4ef96b226ed57138d1a 
+protected.bin|root-rsa-2048|No signature found for the given key 
+protected.bin|root-rsa-3072|No signature found for the given key 
+protected.bin|root-ec-p256|Image was correctly validated Image version: 1.0.0+0 Image digest: dfe1bb2676b2ff28978a771dd0bad2071768a67621a0d4ef96b226ed57138d1a 
+protected.bin|root-ec-p384|Key type does not match TLV record 
+protected.bin|root-ed25519|No signature found for the given key 
+unsigned.bin|none|Image was correctly validated Image version: 0.0.0+0 Image digest: d8ad225f4cedbea6c69e196be15447e1cbf9edf8f2d542eebf18441c179853d2 
+unsigned.bin|root-rsa-2048|No signature found for the given key 
+unsigned.bin|root-rsa-3072|No signature found for the given key 
+unsigned.bin|root-ec-p256|No signature found for the given key 
+unsigned.bin|root-ec-p384|Key type does not match TLV record 
+unsigned.bin|root-ed25519|No signature found for the given key 
+signed.hex|none|Image was correctly validated Image version: 1.0.0+0 Image digest: d77c5c558bab06aa40c08a98c2d875d5bcf7181678e66a55766768b3814e51ee 
+signed.hex|root-rsa-2048|No signature found for the given key 
+signed.hex|root-rsa-3072|No signature found for the given key 
+signed.hex|root-ec-p256|Image was correctly validated Image version: 1.0.0+0 Image digest: d77c5c558bab06aa40c08a98c2d875d5bcf7181678e66a55766768b3814e51ee 
+signed.hex|root-ec-p384|Key type does not match TLV record 
+signed.hex|root-ed25519|No signature found for the given key 

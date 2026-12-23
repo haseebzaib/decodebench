@@ -1,22 +1,22 @@
 ---
-title: DecodeBench: decode crash logs, modem logs and device certificates
-description: Paste a Cortex-M HardFault log, a cellular modem AT log or a device certificate and see what went wrong. Free, and everything runs in your browser.
+title: DecodeBench: decoders for firmware engineers
+description: Paste a HardFault log, a modem log, Modbus frames, a TLS error, garbage from a UART or a certificate, and see what went wrong. Runs in your browser.
 script: page-home.js
 path:
 nav:
 ---
 <h1>Paste the log. See what broke.</h1>
-<p class="lead">For firmware engineers. Works with Cortex-M crash dumps, LTE-M and NB-IoT modem logs, and device certificates.</p>
+<p class="lead">Seven decoders for firmware engineers, from crash dumps and Modbus frames to TLS errors and signed firmware.</p>
 <div class="tool">
   <div class="in">
-    <label for="input">Crash log, modem log or certificate</label>
+    <label for="input">Log, frame, error code or certificate</label>
     <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
-    <div class="row"><span>Try an example:</span> <button type="button" data-sample="fault">crash log</button> <button type="button" data-sample="modem">modem log</button> <button type="button" data-sample="cert">certificate and key</button> <button type="button" class="reset">Clear</button></div>
+    <div class="row"><span>Try an example:</span> <button type="button" data-sample="fault">crash log</button> <button type="button" data-sample="modem">modem log</button> <button type="button" data-sample="modbus">Modbus</button> <button type="button" data-sample="tls">TLS error</button> <button type="button" data-sample="cert">certificate and key</button> <button type="button" class="reset">Clear</button></div>
     <p class="local">Nothing you paste leaves this page. <a href="{{root}}about/#privacy">How to check that</a></p>
   </div>
   <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
 <h2>How it works</h2>
-<ol><li>Paste a log or certificate into the box. The site detects which kind it is.</li><li>Read what went wrong, in plain words.</li><li>Open the full decoder for the details and what to check.</li></ol>
+<ol><li>Paste your text into the box. The site detects which kind it is.</li><li>Read what went wrong, in plain words.</li><li>Open the full decoder for the details and what to check.</li></ol>
 <p>Nothing to paste yet? <button type="button" data-sample="fault" data-name="crash log">Open an example crash log</button></p>
 </div></div></div>
 </div>
@@ -33,8 +33,28 @@ nav:
     <div><pre>+CEREG: 5,<mark>3</mark>,,,,0,<mark>15</mark></pre><p class="says">Rejected: No Suitable Cells In tracking area</p></div>
   </section>
   <section class="job">
+    <div><h2><a href="{{root}}modbus-decoder/">Modbus and SunSpec decoder</a></h2>
+    <p>Takes RTU, TCP and ASCII frames apart, matches requests with answers, and explains exceptions and wrong checksums. Shows SunSpec inverters, meters and batteries with names, units and scales.</p></div>
+    <div><pre>01 <mark>83 02</mark> C0 F1</pre><p class="says">Exception 2: Illegal data address</p></div>
+  </section>
+  <section class="job">
+    <div><h2><a href="{{root}}uart-decoder/">UART settings decoder</a></h2>
+    <p>Works out the real baud rate, parity and inversion from the garbage in your terminal, and often the text too. Also measures them from the edge times of a logic analyser.</p></div>
+    <div><pre>80 98 66 06 9E E0 9E FE 9E 00 98 7E ...</pre><p class="says">The sender probably uses 57 600 baud</p></div>
+  </section>
+  <section class="job">
+    <div><h2><a href="{{root}}tls-error-decoder/">TLS error decoder</a></h2>
+    <p>Explains error codes of Mbed TLS, ESP-TLS, PSA Crypto and OpenSSL, TLS alerts and certificate flags, with the usual cause and what to check.</p></div>
+    <div><pre>mbedtls_ssl_handshake returned <mark>-0x4290</mark></pre><p class="says">The device ran out of memory</p></div>
+  </section>
+  <section class="job">
     <div><h2><a href="{{root}}certificate-checker/">Device certificate checker</a></h2>
     <p>Checks that the private key matches, the chain is signed and in order, and the certificate is allowed for TLS client or server use. Then exports it as a C string or byte array.</p></div>
     <div><pre>device.pem + <mark>device.key</mark> + ca.pem</pre><p class="says">Private key does not match</p></div>
+  </section>
+  <section class="job">
+    <div><h2><a href="{{root}}mcuboot-image-checker/">MCUboot image checker</a></h2>
+    <p>Reads a signed firmware file: version, flags, hash, signature and slot state. Warns if it is signed with a public example key.</p></div>
+    <div><pre><mark>zephyr.signed.bin</mark></pre><p class="says">Signed with a public example key</p></div>
   </section>
 </div>
