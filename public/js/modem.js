@@ -153,23 +153,33 @@ const val = f => (f && f.v !== '' ? f.v : null);
 // The log is read from top to bottom, and the state always describes "now". A connection,
 // a rejection and the granted timers belong to one session and end together with it.
 const UP = [1, 5, 9, 10], RADIO_OFF = [0, 4], SIM_CODES = [10, 11, 12, 13, 14, 15];
-const newState = () => ({ dom: {}, unknown: 0, sim: null, simError: null, cme: null, failed: null, radioOff: false, pending: null, psmAsked: null, psmGot: null, edrx: null, rsrp: null });
+const newState = () => ({ dom: {}, unknown: 0, sim: null, simError: null, cme: null, failed: null, radioOff: false, pending: null, psmAsked: null, psmGot: null, psmOff: null, edrx: null, rsrp: null, doubt: null, dereg: false });
 function endSession(st, why) {
-  for (const d of Object.values(st.dom)) { if (d.last) d.ended = why; d.rejected = null; }
-  st.psmGot = st.edrx = st.rsrp = null; st.attached = undefined;
+  for (const d of Object.values(st.dom)) { if (d.last && !d.ended) d.ended = why; d.rejected = null; }
+  st.psmGot = st.psmOff = st.edrx = st.rsrp = st.doubt = null; st.attached = undefined;
 }
 function setRadio(st, mode) { if (RADIO_OFF.includes(mode)) { endSession(st, 'the radio was turned off'); st.radioOff = true; st.cfun = mode; } else if (mode === 1) { st.radioOff = false; st.cfun = 1; } }
 function registered(st, group, r) {
   const d = (st.dom[group] ||= { last: null, rejected: null, ended: null, history: null }), up = UP.includes(r.stat), was = d.last && !d.ended && UP.includes(d.last.stat);
   if (up) { // working registration: earlier problems are history
-    if (d.rejected) d.history = d.rejected; d.rejected = null; st.sim = st.simError = null; st.radioOff = false; if (!was) st.attached = undefined;
+    if (d.rejected) d.history = d.rejected; d.rejected = null; st.sim = st.simError = st.doubt = null; st.radioOff = st.dereg = false; if (!was) st.attached = undefined;
+    if (group !== 'lte' && st.dom.lte?.last?.stat === 90) delete st.dom.lte; // the SIM works again
   } else {
+    if (r.stat === 90) { endSession(st, 'the SIM stopped being usable'); d.history = null; }
     if (r.cause !== undefined) d.rejected = r; else if (r.stat === 90) d.rejected = null;
-    if (group === 'lte') st.psmGot = st.edrx = null;
+    if (group === 'lte') st.psmGot = st.psmOff = st.edrx = null;
     if (r.stat === 2 || r.stat === 3) st.radioOff = false;
   }
   d.last = r; d.ended = null; st.current = group;
 }
+function deregister(st, why) { endSession(st, why); st.dereg = true; }
+// Evidence against a registration that is still on record. It is not proof that the registration ended.
+function doubt(st, line, by, text) { st.doubt = { line, by, text }; }
+function setSignal(st, now, line) {
+  const old = st.rsrp;
+  st.rsrp = now ? { ...now, line } : old ? { unknown: line, before: old.before || old } : null;
+}
+function psmSwitchedOff(st, line) { if (st.psmGot) st.psmOff = { line, granted: st.psmGot.line }; st.psmGot = null; }
 // Effects of a command count only after OK. Without a result they stay unconfirmed.
 function settle(st, result) {
   const p = st.pending; st.pending = null; if (!p) return;
@@ -193,6 +203,7 @@ export function decodeModem(input) {
       if (m[3] !== undefined && m[2] !== '=?') command(lastCmd, splitFields(m[3]), row, st);
       return;
     }
+    if (/^\W*AT([A-Z&][A-Z0-9&]*)?$/i.test(row.raw)) { settle(st, 'unknown'); lastCmd = ''; row.kind = 'plain'; return; } // AT, ATE0, ATI: the next OK belongs to this one
     m = row.raw.match(/([+%][A-Z][A-Z0-9_ ]*?):\s*(.*)$/);
     if (m) {
       const name = m[1].toUpperCase();
@@ -205,17 +216,27 @@ export function decodeModem(input) {
       st.failed = { cmd: lastCmd }; lastCmd = ''; return;
     }
     row.kind = 'plain';
-    if (/(^|\s)OK\s*$/.test(row.raw)) { settle(st, 'ok'); lastCmd = ''; }
+    if (/(^|\s)OK\s*$/.test(row.raw)) {
+      settle(st, 'ok');
+      if (lastCmd && st.failed?.cmd === lastCmd) st.failed = null; // a repeat worked
+      if (lastCmd && st.cme?.cmd === lastCmd) st.cme = null;
+      lastCmd = '';
+    }
   });
   settle(st, 'unknown');
   const useful = rows.filter(r => r.facts.length);
+  const damaged = rows.find(r => r.note);
+  if (!useful.length && damaged) return { ok: false, rows, message: `Line ${damaged.line}: ${damaged.note}.` };
   if (!useful.length) return { ok: false, rows, message: 'No modem responses found that this tool can decode. Paste lines such as +CEREG, +CESQ, +CPSMS or +CME ERROR.' };
   return { ok: true, rows, state: st, summary: summarise(st), unknown: st.unknown };
 }
 
 function command(name, f, row, st) {
   const later = (apply, unconfirmed = false) => { st.pending = { row, apply, unconfirmed }; };
-  if (name === '+CPSMS') { const ask = psms(f, row); if (ask !== undefined) later(ok => { st.psmAsked = ask && { ...ask, confirmed: ok }; if (!ask && ok) st.psmGot = null; }, ask !== null); }
+  if (name === '+CPSMS') { const ask = psms(f, row); if (ask !== undefined) later(ok => {
+    st.psmAsked = ask && { ...ask, confirmed: ok };
+    if (!ask) psmSwitchedOff(st, row.line); else { st.psmOff = null; if (st.psmGot) st.psmGot.askedAgain = row.line; }
+  }, ask !== null); }
   else if (name === '+CEDRXS') {
     const mode = num(f[0]), act = num(f[1]);
     if (mode === 0 || mode === 3) { row.facts.push('Turns eDRX off'); later(() => { st.edrx = null; }); }
@@ -224,7 +245,9 @@ function command(name, f, row, st) {
     const c = num(f[0]); if (c === null) return;
     const reset = num(f[1]) === 1; row.facts.push(cfun(c) + (reset ? ', with a restart of the modem' : ''));
     later(() => { if (reset) endSession(st, 'the modem was restarted'); setRadio(st, c); });
-  } else if (name === '+COPS' && num(f[0]) === 2) { row.facts.push('Disconnects from the network'); later(() => endSession(st, 'the device was told to disconnect')); }
+  } else if (name === '+COPS' && num(f[0]) === 2) { row.facts.push('Disconnects from the network'); later(() => deregister(st, 'the device was told to disconnect')); }
+  else if (name === '+COPS' && [0, 1, 4].includes(num(f[0]))) { row.facts.push(num(f[0]) === 0 ? 'Selects an operator automatically' : 'Selects an operator manually'); later(() => { st.dereg = false; }); }
+  else if (name === '+CGATT' && [0, 1].includes(num(f[0]))) { const on = num(f[0]) === 1; row.facts.push(on ? 'Attaches to packet data' : 'Detaches from packet data'); later(() => { st.attached = on; }); }
   else if (name === '+CGDCONT') { apn(f, row); later(() => {}); }
 }
 const radioName = a => (a === 4 ? ' for LTE-M' : a === 5 ? ' for NB-IoT' : a === 6 ? ' for satellite NB-IoT' : '');
@@ -263,14 +286,21 @@ function tail(t) {
   const at = (kind, n = 0) => { const i = layout.map((k, x) => (k === kind ? x : -1)).filter(x => x >= 0)[n]; return i === undefined ? undefined : t[i]; };
   return { type: num(at('type')), cause: num(at('cause')), active: at('timer'), tau: at('timer', 1) };
 }
+// Area and cell are hex text, normally in quotes. A short number without quotes is something else.
+const area = f => f.v === '' || (f.quoted ? /^[0-9a-f]{1,9}$/i.test(f.v) : /^[0-9a-f]{4,9}$/i.test(f.v));
+const place = f => f.length === 0 || (f.length === 1 && (f[0].v === '' || f[0].quoted) && area(f[0])) || (f.length > 1 && area(f[0]) && area(f[1]) && (!f[2] || f[2].v === '' || (num(f[2]) !== null && /^\d{1,2}$/.test(f[2].v))));
+const isStat = f => num(f) !== null && f.v.length <= 2 && num(f) in STAT;
+const isRead = (f, name) => f.length > 1 && num(f[0]) !== null && num(f[0]) >= 0 && num(f[0]) <= MODES[name] && isStat(f[1]) && place(f.slice(2));
+const isReport = f => isStat(f[0]) && place(f.slice(1));
 const MODES = { '+CREG': 3, '+CGREG': 5, '+CEREG': 5 }; // highest <n> in TS 27.007
 function response(name, body, row, st) {
   const f = splitFields(body), F = row.facts;
   switch (name) {
     case '+CREG': case '+CGREG': case '+CEREG': {
       // Read form is <n>,<stat>,...; the unsolicited form starts with <stat>.
-      const read = f.length > 1 && num(f[0]) !== null && num(f[1]) !== null && f[1].v.length <= 2;
-      if (read && (num(f[0]) < 0 || num(f[0]) > MODES[name])) return false;
+      // Each form must fit as a whole. A line that fits neither says nothing about the registration.
+      const read = isRead(f, name);
+      if (!read && !isReport(f)) { row.note = `Not a valid ${name} message, so it is ignored`; return false; }
       const p = read ? f.slice(1) : f;
       const stat = num(p[0]); if (stat === null || !(stat in STAT)) return false;
       const r = { domain: name, stat, line: row.line };
@@ -294,10 +324,11 @@ function response(name, body, row, st) {
         }
       } else if (name === '+CREG' && p.length > 5 && FITS.type(p[4]) && FITS.cause(p[5]) && num(p[5])) cause(num(p[5]), num(p[4]), r, row, true);
       registered(st, name === '+CEREG' ? 'lte' : name, r);
-      if (got && UP.includes(stat)) st.psmGot = got;
+      if (got && UP.includes(stat)) { st.psmGot = { ...got, line: row.line }; st.psmOff = null; }
+      else if (name === '+CEREG' && p.length >= 8) st.psmGot = null; // a full message without timers: nothing is granted now
       return true;
     }
-    case '+CPSMS': { const ask = psms(f, row); if (ask !== undefined) st.psmAsked = ask && { ...ask, confirmed: true }; return F.length > 0; }
+    case '+CPSMS': { const ask = psms(f, row); if (ask !== undefined) { st.psmAsked = ask && { ...ask, confirmed: true }; if (ask) st.psmOff = null; else psmSwitchedOff(st, row.line); } return F.length > 0; }
     case '+CEDRXS': { const a = num(f[0]), e = edrx(val(f[1]), a); if (!e) return false; F.push(`Requested eDRX${a === 4 ? ' on LTE-M' : a === 5 ? ' on NB-IoT' : ''}: ${e.text}`); return true; }
     case '+CEDRXP': case '+CEDRXRDP': {
       const a = num(f[0]); if (a === null) return false;
@@ -324,12 +355,12 @@ function response(name, body, row, st) {
     }
     case '+QCSQ': {
       const mode = val(f[0]); if (!mode) return false;
-      if (/NOSERVICE/i.test(mode)) { F.push('No service'); st.noService = true; return true; }
-      if (/^GSM$/i.test(mode)) { if (num(f[1]) === null) return false; F.push(`GSM signal (RSSI): ${f[1].v} dBm`); return true; }
+      if (/NOSERVICE/i.test(mode)) { F.push('No service'); doubt(st, row.line, name, 'the modem reports no service'); setSignal(st, null, row.line); return true; }
+      if (/^GSM$/i.test(mode)) { if (num(f[1]) === null) return false; F.push(`GSM signal (RSSI): ${f[1].v} dBm`); if (st.doubt?.by === name) st.doubt = null; return true; }
       if (!/^(CAT-?M1?|EMTC|CAT-?NB\d?|NB-?IOT|LTE)$/i.test(mode) || f.length < 5) return false;
       const p = num(f[2]), s = num(f[3]), q = num(f[4]);
-      F.push(`Mode: ${mode}`);
-      if (p !== null && p < 0) { F.push(`RSRP: ${p} dBm, ${strength(p)}`); st.rsrp = { dbm: p, text: `${p} dBm` }; } else F.push('RSRP: no valid value');
+      F.push(`Mode: ${mode}`); if (st.doubt?.by === name) st.doubt = null;
+      if (p !== null && p < 0) { F.push(`RSRP: ${p} dBm, ${strength(p)}`); setSignal(st, { dbm: p, text: `${p} dBm` }, row.line); } else { F.push('RSRP: no valid value'); setSignal(st, null, row.line); }
       if (s !== null && s >= 0 && s <= 250) F.push(`SINR: ${+(s / 5 - 20).toFixed(1)} dB (BG95/BG96 scale; other Quectel families may differ)`);
       if (q !== null && q < 0) F.push(`RSRQ: ${q} dB`);
       return true;
@@ -337,11 +368,14 @@ function response(name, body, row, st) {
     case '%XMONITOR': return xmonitor(f, row, st);
     case '+COPS': {
       if (body.trim().startsWith('(')) return false;
-      const mode = num(f[0]); if (mode === null) return false;
-      F.push(`Operator selection: ${{ 0: 'automatic', 1: 'manual', 2: 'deregistered', 3: 'format setting only', 4: 'manual, then automatic' }[mode] || mode}`);
+      const mode = num(f[0]), how = { 0: 'automatic', 1: 'manual', 2: 'deregistered', 3: 'format setting only', 4: 'manual, then automatic' }[mode];
+      if (mode === null || !how) return false;
+      F.push(`Operator selection: ${how}`);
       if (val(f[2])) F.push(`Operator: ${num(f[1]) === 2 ? mccmnc(f[2].v) : f[2].v}`); else F.push('No operator selected');
       if (num(f[3]) !== null) F.push(`Radio: ${ACT[num(f[3])] || `type ${f[3].v}`}`);
-      st.copsManual = mode === 1; return true;
+      if (mode === 2) deregister(st, 'the modem deregistered from the network');
+      else if (mode !== 3) { st.dereg = false; if (val(f[2])) st.doubt = null; else doubt(st, row.line, name, 'no operator is selected'); }
+      return true;
     }
     case '+CGDCONT': if (body.trim().startsWith('(')) return false; apn(f, row, st); return F.length > 0;
     case '+CGATT': { const a = num(f[0]); if (a !== 0 && a !== 1) return false; F.push(a ? 'Attached to packet data' : 'Not attached to packet data'); st.attached = a === 1; return true; }
@@ -369,7 +403,7 @@ function response(name, body, row, st) {
       F.push(n === null ? `Error: ${said}` : CME[n] ? `Error ${n}: ${CME[n]}` : `Error ${n}: not in the common list. Look it up in your modem manual.`);
       if (CME_TIP[n]) F.push(CME_TIP[n]);
       const e = { n, text: n === null ? said : CME[n] || `error ${n}`, tip: CME_TIP[n], cmd: st.errorCmd };
-      if (SIM_CODES.includes(n)) { st.simError = e; if (n !== 14) endSession(st, 'the SIM stopped being usable'); } else st.cme = e;
+      if (SIM_CODES.includes(n)) { st.simError = e; if (n !== 14) endSession(st, 'the SIM stopped being usable'); } else { st.cme = e; if (n === 30) doubt(st, row.line, name, 'the modem reports no network service'); }
       return true;
     }
   }
@@ -383,10 +417,11 @@ function cause(rc, type, r, row, notEmm) {
 }
 function signal(p, q, row, st) {
   if (p === null) return;
+  if (p !== 255 && !rsrp(p)) { row.facts.push(`RSRP value ${p} is outside the standard range, so it is ignored`); return; }
   const a = rsrp(p), b = q === null ? null : rsrq(q);
   row.facts.push(a ? `RSRP: ${a.text}, ${strength(a.dbm)}` : 'RSRP: not known or not detectable');
   if (q !== null) row.facts.push(b ? `RSRQ: ${b.text}` : 'RSRQ: not known or not detectable');
-  if (a) st.rsrp = a;
+  setSignal(st, a, row.line);
 }
 function xmonitor(f, row, st) {
   const F = row.facts, stat = num(f[0]); if (stat === null || !(stat in STAT)) return false;
@@ -404,26 +439,42 @@ function xmonitor(f, row, st) {
   if (at) F.push(`Granted active time (T3324): ${at.text}`);
   if (ta) F.push(`Granted periodic TAU (T3412 extended): ${ta.text}`);
   if (t) F.push(`Periodic TAU (T3412): ${t.text}`);
-  if ((at || ta) && UP.includes(stat)) st.psmGot = { act: at, tau: ta && !ta.off ? ta : t };
+  if ((at || ta) && UP.includes(stat)) { st.psmGot = { act: at, tau: ta && !ta.off ? ta : t, line: row.line }; st.psmOff = null; }
   return true;
 }
 
+const SERVICE = { lte: 'LTE', '+CGREG': '2G/3G packet data', '+CREG': 'voice and SMS' };
+// LTE, 2G/3G data and voice register separately. A record that still holds comes before one that ended,
+// a working data registration before one that does not work, and voice alone never hides the state of LTE.
+function mainRecord(st) {
+  const { lte, '+CGREG': ps, '+CREG': cs } = st.dom, now = d => d && !d.ended, up = d => now(d) && UP.includes(d.last.stat);
+  const key = up(lte) ? 'lte' : up(ps) ? '+CGREG' : now(lte) ? 'lte' : up(cs) ? '+CREG' : lte ? 'lte' : now(st.dom[st.current]) ? st.current : now(ps) ? '+CGREG' : now(cs) ? '+CREG' : ps ? '+CGREG' : '+CREG';
+  return [key, st.dom[key]];
+}
 function summarise(st) {
   const out = [];
   const add = (level, title, text, checks = []) => out.push({ level, title, text, checks });
-  const d = st.dom.lte || st.dom[st.current], last = d && !d.ended ? d.last : null, rejected = d && !d.ended ? d.rejected : null;
+  const [key, d] = mainRecord(st), other = key !== 'lte', last = d && !d.ended ? d.last : null, rejected = d && !d.ended ? d.rejected : null;
   const earlier = d && d.ended && UP.includes(d.last.stat) ? ` It was registered earlier in this log, before ${d.ended}.` : '';
   const text = { 'SIM PIN': 'It is waiting for its PIN.', 'SIM PUK': 'It is locked and needs the PUK.', 'NOT INSERTED': 'The modem does not detect a SIM.', 'NOT READY': 'It has not finished starting, or it failed.', 'PH-SIM PIN': 'The modem accepts only another SIM.', 'PH-NET PIN': 'The modem accepts only SIMs of one operator.' };
   if (st.sim) add('bad', 'The SIM is not usable', text[st.sim] + earlier, ['Fix this first. The modem cannot register without a working SIM.']);
   else if (st.simError) add(st.simError.n === 14 ? 'info' : 'bad', `SIM problem: ${st.simError.text}`, (st.simError.tip || '') + earlier, st.simError.n === 14 ? [] : ['Fix this first. The modem cannot register without a working SIM.']);
   if (st.radioOff) add('bad', 'The radio is off', `The modem is in ${st.cfun === 4 ? 'flight mode' : 'minimum functionality mode'}.${st.sim || st.simError ? '' : earlier}`, ['Send AT+CFUN=1 to turn it on.']);
-  else if (d && d.ended && !st.sim && !st.simError) add('info', 'Not connected now', `The last registration in this log ended because ${d.ended}.`, ['Send AT+CEREG? to see the current status.']);
+  else if (((d && d.ended) || (st.dereg && !d)) && !st.sim && !st.simError) add('info', 'Not connected now', d ? `The last registration in this log ended because ${d.ended}.` : 'The modem is deregistered from the network.', [st.dereg ? 'Send AT+COPS=0 to let the modem register again.' : 'Send AT+CEREG? to see the current status.']);
+  if (!d && st.doubt && !st.radioOff && !st.dereg && !st.sim && !st.simError && st.doubt.by === '+QCSQ') add('info', 'No service', 'The modem reports no service. The log has no registration status.', ['Send AT+CEREG? to see the registration.', 'Check the antenna and the enabled bands.']);
   if (last && !(st.radioOff && [0, 4].includes(last.stat))) {
     const now = ` The last status is "${STAT[last.stat]}".`;
-    if (UP.includes(last.stat)) add('good', `Connected to the network${last.stat === 5 || last.stat === 10 ? ' (roaming)' : ''}`, `The last status is "${STAT[last.stat]}"${last.act !== undefined ? ` over ${ACT[last.act] || last.act}` : ''}.${d.history ? ' It was rejected earlier in this log, so it recovered.' : ''}`, st.attached === false ? ['The log also shows that packet data is not attached. Check the APN.'] : []);
+    if (UP.includes(last.stat)) {
+      const roam = last.stat === 5 || last.stat === 10 ? ' (roaming)' : '', lte = st.dom.lte, detached = st.attached === false && key !== '+CREG';
+      const said = `The last status is "${STAT[last.stat]}"${last.act !== undefined ? ` over ${ACT[last.act] || last.act}` : ''}.${d.history ? ' It was rejected earlier in this log, so it recovered.' : ''}`;
+      const rest = !other ? '' : ` This comes from ${key}${key === '+CREG' ? ' and says nothing about data' : ' and does not show an IP connection'}.${!lte ? '' : lte.ended ? ` The earlier LTE registration ended because ${lte.ended}.` : ` LTE is not registered: "${STAT[lte.last.stat]}"${lte.rejected ? `, reject cause ${lte.rejected.cause}${lte.rejected.emm ? ` (${lte.rejected.emm[0]})` : ''}` : ''}.`}`;
+      if (st.doubt) add('info', 'Registration needs a new check', `Line ${last.line} shows "${STAT[last.stat]}", but on line ${st.doubt.line} ${st.doubt.text}. The registration may have ended since.${rest}`, [`Send AT${other ? key : '+CEREG'}? to see the current status.`, 'Check the antenna and the signal.']);
+      else if (detached) add('info', `Registered${roam}, but packet data is not attached`, said + rest, ['Check the APN, then send AT+CGATT=1.']);
+      else add('good', other ? `Registered for ${SERVICE[key]}${roam}` : `Connected to the network${roam}`, said + rest);
+    }
     else if (last.stat === 90) add('bad', 'SIM failure', 'The modem could not use the SIM.', ['Check the SIM contacts, power and wiring.']);
     else if (rejected && rejected.emm) add('bad', `Rejected: ${rejected.emm[0]} (cause ${rejected.cause})`, rejected.emm[1] + (last === rejected || last.stat === 3 ? '' : now), [rejected.emm[2]].concat([3, 6, 7, 8].includes(rejected.cause) ? ['After this cause, the modem may stop trying until it is restarted or the SIM is reinserted.'] : []));
-    else if (rejected) add('bad', `Rejected with cause ${rejected.cause}`, `${rejected.causeType === 1 ? 'This is a vendor-specific cause.' : 'This cause is not in the list of this tool.'}${last.stat === 3 ? '' : now}`, [rejected.causeType === 1 ? 'Look it up in the manual of your modem.' : 'Look it up in 3GPP TS 24.301, Annex A.']);
+    else if (rejected) add('bad', `Rejected with cause ${rejected.cause}`, `${rejected.causeType === 1 ? 'This is a vendor-specific cause.' : 'This cause is not in the list of this tool.'}${last.stat === 3 ? '' : now}`, [rejected.causeType === 1 ? 'Look it up in the manual of your modem.' : other ? 'Look it up in 3GPP TS 24.008.' : 'Look it up in 3GPP TS 24.301, Annex A.']);
     else if (last.stat === 3) add('bad', 'The network rejected the device', 'The log does not say why.', ['Send AT+CEREG=5, then attach again. Many modems then report the reject cause.', 'Check that the SIM is active and that roaming is allowed.']);
     else if (last.stat === 2) add('info', 'Still searching for a network', 'The modem has not found a network it can use yet.', ['A first search can take several minutes, especially on NB-IoT.', 'Check the antenna and the enabled bands.', 'Check that the area has LTE-M or NB-IoT, whichever the modem is set to use.']);
     else if (last.stat === 0) add('info', 'Not registered and not searching', 'The modem is not trying to connect.', ['Check that the radio is on with AT+CFUN?. It should be 1.', 'Check operator selection with AT+COPS?. Use AT+COPS=0 for automatic.']);
@@ -432,16 +483,18 @@ function summarise(st) {
   }
   if (st.cme) add('bad', `Command error: ${st.cme.text}`, `${st.cme.cmd ? `AT${st.cme.cmd} failed.` : 'A command in this log failed.'}${st.cme.tip ? ' ' + st.cme.tip : ''}`);
   else if (st.failed) add('bad', `Command failed${st.failed.cmd ? `: AT${st.failed.cmd}` : ''}`, 'The modem answered only ERROR, without a reason.', ['Send AT+CMEE=1 once, then repeat the command to get an error number.']);
-  if (st.rsrp && st.rsrp.dbm < -110) add('info', 'The signal is weak', `RSRP is ${st.rsrp.text}. It may still work, but messages take longer and use more battery.`, ['Check the antenna connection and placement.']);
+  if (st.rsrp && st.rsrp.unknown && st.rsrp.before.dbm < -110) add('info', 'The current signal is not known', `Line ${st.rsrp.unknown} has no signal value. An earlier reading on line ${st.rsrp.before.line} was weak: ${st.rsrp.before.text}.`, ['Read the signal again with AT+CESQ.']);
+  else if (st.rsrp && st.rsrp.dbm < -110) add('info', 'The signal is weak', `RSRP is ${st.rsrp.text}. It may still work, but messages take longer and use more battery.`, ['Check the antenna connection and placement.']);
   const g = st.psmGot, a = st.psmAsked;
   if (g) {
     if (g.act && !g.act.off && g.tau && !g.tau.off) {
       const sleep = g.tau.seconds - g.act.seconds;
       const diff = a && ((a.tau && a.tau.seconds !== g.tau.seconds) || (a.act && a.act.seconds !== g.act.seconds));
-      if (sleep > 0) add('good', 'PSM is granted', `After going idle, the device stays reachable for ${g.act.text}, then can sleep for up to ${duration(sleep)}.${diff ? ' The network changed the values you requested.' : ''}`);
+      if (sleep > 0) add('good', 'PSM is granted', `After going idle, the device stays reachable for ${g.act.text}, then can sleep for up to ${duration(sleep)}.${!diff ? '' : g.askedAgain ? ` These values are from line ${g.line}. Line ${g.askedAgain} requests different ones, and the log does not show a new grant.` : ' The network changed the values you requested.'}`);
       else add('info', 'PSM timers leave no time to sleep', `Active time (${g.act.text}) is not shorter than the periodic TAU (${g.tau.text}).`, ['Request a longer TAU or a shorter active time.']);
     } else if (g.act && g.act.off) add(a ? 'bad' : 'info', 'PSM is not active', `The network returned a deactivated active time${a ? ', although the device requested PSM' : ''}.`, a ? ['Ask the operator whether PSM is supported for this SIM and roaming network.'] : []);
-  } else if (a) add('info', a.confirmed ? 'PSM requested, grant not shown' : 'PSM requested, result not shown', a.confirmed ? 'The log shows a request but not what the network allowed.' : 'The log does not show whether the modem accepted the request, or what the network allowed.', ['Send AT+CEREG=4, then AT+CEREG?. The answer includes the granted timers.']);
+  } else if (st.psmOff) add('info', 'PSM is switched off in the modem', `Line ${st.psmOff.granted} shows that the network granted PSM earlier, but line ${st.psmOff.line} shows that the modem does not request it now. Do not rely on the earlier sleep time.`, ['Send AT+CEREG=4, then AT+CEREG?, to see what the network grants now.']);
+  else if (a) add('info', a.confirmed ? 'PSM requested, grant not shown' : 'PSM requested, result not shown', a.confirmed ? 'The log shows a request but not what the network allowed.' : 'The log does not show whether the modem accepted the request, or what the network allowed.', ['Send AT+CEREG=4, then AT+CEREG?. The answer includes the granted timers.']);
   if (st.edrx && st.edrx.g && st.edrx.g.seconds) {
     const d = st.edrx, changed = d.q && d.q.seconds !== d.g.seconds;
     add('good', 'eDRX is granted', `The device listens for paging every ${d.g.text}${d.w ? `, for a window of ${d.w.text}` : ''}.${changed ? ` You requested ${d.q.text}.` : ''}`);

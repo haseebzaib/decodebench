@@ -66,6 +66,45 @@ test('commands count only after OK', () => {
   const ask = 'AT+CPSMS=1,,,"00100001","00000101"\n'; assert.ok(titles(ask + 'OK').includes('PSM requested, grant not shown')); assert.ok(titles(ask).includes('PSM requested, result not shown')); for (const e of ['ERROR', '+CME ERROR: 50']) assert.ok(!titles(ask + e).some(t => /^PSM/.test(t)), e);
   assert.ok(titles('+CEREG: 1\nAT+CFUN=4\nERROR')[0].startsWith('Connected')); assert.match(titles('+CEREG: 1\nAT+CFUN=1,1\nOK')[0], /Not connected now/); assert.match(titles('+CEREG: 1\nAT+COPS=2\nOK')[0], /Not connected now/); assert.match(titles('+CEREG: 1\nAT+COPS=2\n+CME ERROR: 3')[0], /^Connected/);
 });
+const all = t => decodeModem(t).summary.map(s => s.title + ' ' + s.text).join('\n'), G = '+CEREG: 1,"002F","0012BEEF",7,,,"00000101","00100001"';
+test('registration messages: only complete forms are used', () => {
+  for (const c of ['+CREG', '+CGREG', '+CEREG']) for (let n = 0; n <= 5; n++) for (let v = 0; v < 12000; v += v < 1100 ? 1 : 97) {
+    const ok = n <= (c === '+CREG' ? 3 : 5) && (v <= 10 || v === 90); if (!ok) { const r = decodeModem(`+CEREG: 2\n${c}: ${n},${v}`); assert.equal(titles(`+CEREG: 2\n${c}: ${n},${v}`)[0], 'Still searching for a network', `${c}: ${n},${v}`); assert.match(r.rows[1].note, /ignored/); }
+    else assert.equal(decodeModem(`${c}: ${n},${v}`).ok, true, `${c}: ${n},${v}`);
+  }
+  for (const t of ['1', '5,1', '1,', '1,"002F"', '1,"002F","0012BEEF"', '1,002F,0012BEEF', '1,"002F","0012BEEF",7', '5,1,"002F","0012BEEF",7', '1,,,', '1,"1234","5678",9', '5,1,"FFFE","FFFFFFFF",7']) assert.match(titles('+CEREG: ' + t)[0], /^Connected to the network$/, t);
+  for (const t of ['1,xyz', '5,1,2', '1,999,888', '1,"zz","0012BEEF"', '1,"002F","0012BEEF",abc', '-1,1', '11']) assert.equal(decodeModem('+CEREG: ' + t).ok, false, t);
+  assert.match(titles('AT+CEREG?\n+CEREG: 2\n+CEREG: 5,1\nOK')[0], /^Connected to/); // a notification between command and reply
+});
+test('later evidence against a registration is never hidden', () => {
+  for (const up of ['+CEREG: 1', '+CEREG: 5,5', G, '+CGREG: 1', '%XMONITOR: 1']) {
+    for (const x of ['+QCSQ: "NOSERVICE"', '+CME ERROR: 30', '+COPS: 0', '+COPS: 2', 'AT+COPS=2\nOK', '+CGATT: 0', 'AT+CGATT=0\nOK', '+CFUN: 4', '+CPIN: SIM PIN', '+CEREG: 90']) {
+      assert.ok(!decodeModem(up + '\n' + x).summary.some(s => s.level === 'good' && !/PSM/.test(s.title)), up + x + titles(up + '\n' + x));
+      assert.match(titles(`${up}\n${x}\n+CGATT: 1\n+CEREG: 1`)[0], /^Connected to the network$/, up + x); // and a fresh registration settles it
+      assert.match(titles(`${x}\n+CGATT: 1\n${up}`)[0], /^(Connected|Registered for)/, x + up);
+    }
+    for (const x of ['AT+COPS=2\nERROR', 'AT+CGATT=0\n+CME ERROR: 3', 'AT+COPS=2', '+COPS: 0,0,"Operator",7', '+COPS: 9']) assert.equal(decodeModem(up + '\n' + x).summary[0].level, 'good', up + x);
+  }
+  assert.match(titles('+CEREG: 1\n+QCSQ: "NOSERVICE"\n+QCSQ: "CAT-M1",-52,-81,195,-10')[0], /^Connected/); assert.match(titles('+CEREG: 1\n+COPS: 0\n+QCSQ: "CAT-M1",-52,-81,195,-10')[0], /new check/);
+  assert.equal(titles('+COPS: 2')[0], 'Not connected now'); assert.equal(titles('+QCSQ: "NOSERVICE"')[0], 'No service');
+});
+test('LTE, packet data and voice are kept apart', () => {
+  for (const lte of ['+CEREG: 1\n+CFUN: 4\n+CFUN: 1', '+CEREG: 2', '+CEREG: 0', '+CEREG: 3,,,,0,11', '+CEREG: 90']) for (const t of [lte + '\n+CGREG: 1', ...(lte.includes('90') || lte.includes('CFUN') ? [] : ['+CGREG: 1\n' + lte])]) assert.equal(titles(t)[0], 'Registered for 2G/3G packet data', t);
+  assert.match(all('+CEREG: 3,,,,0,11\n+CGREG: 1'), /cause 11 \(PLMN not allowed\)/); assert.match(all('+CGREG: 1'), /does not show an IP connection/);
+  for (const o of ['+CGREG: 0', '+CREG: 0', '+CREG: 1', '+CGREG: 5']) { assert.equal(titles('+CEREG: 1\n' + o)[0], 'Connected to the network'); assert.equal(titles(o + '\n+CEREG: 1')[0], 'Connected to the network'); }
+  assert.equal(titles('+CREG: 1\n+CEREG: 2')[0], 'Still searching for a network'); assert.equal(titles('+CREG: 1')[0], 'Registered for voice and SMS'); assert.equal(titles('+CEREG: 1\n+CFUN: 4\n+CFUN: 1\n+CGREG: 0')[0], 'Not connected now');
+});
+test('PSM: a grant, a request and "off" stay in order', () => {
+  for (const off of ['+CPSMS: 0', 'AT+CPSMS=0\nOK']) { const t = titles(G + '\n' + off); assert.ok(t.includes('PSM is switched off in the modem') && !t.includes('PSM is granted')); assert.doesNotMatch(all(G + '\n' + off), /can sleep/); assert.ok(titles(G + '\n' + off + '\n' + G).includes('PSM is granted')); assert.ok(!titles(off + '\n+CEREG: 1').some(x => /PSM/.test(x))); }
+  assert.ok(titles(G + '\nAT+CPSMS=0\nERROR').includes('PSM is granted'));
+  const ask = 'AT+CPSMS=1,,,"00100010","00000101"\nOK\n'; assert.match(all(G + '\n' + ask), /does not show a new grant/); assert.match(all(ask + G), /network changed the values/); assert.ok(!titles(G + '\n+CEREG: 1,"002F","0012BEEF",7,,,,').some(x => /PSM/.test(x)));
+});
+test('signal: the latest reading decides', () => {
+  const weak = ['+CESQ: 99,99,255,255,5,10', '%CESQ: 10,0,5,0', '+QCSQ: "CAT-M1",-120,-130,50,-18'], none = ['+CESQ: 99,99,255,255,255,255', '%CESQ: 255,0,255,0', '+QCSQ: "NOSERVICE"'], good = '+CESQ: 99,99,255,255,20,60';
+  for (const w of weak) { for (const n of none) { assert.ok(!titles(w + '\n' + n).includes('The signal is weak'), w + n); assert.match(all(`${w}\n${n}\n${n}`), /line 1 was weak/); assert.ok(titles(n + '\n' + w).includes('The signal is weak')); assert.doesNotMatch(all(`${w}\n${good}\n${n}`), /weak/); } assert.doesNotMatch(all(w + '\n' + good), /weak/); }
+  assert.ok(titles(weak[0] + '\n+CESQ: 99,99,255,255,5,120').includes('The signal is weak')); assert.match(facts('+CESQ: 99,99,255,255,5,120'), /outside the standard range/);
+});
+test('OK and errors belong to the right command', () => { assert.match(titles('+CEREG: 1\nAT+CFUN=4\nATE0\nOK')[0], /^Connected/); assert.ok(!titles('AT+CPSMS=1\nERROR\nAT+CPSMS=1\nOK').some(t => /failed/.test(t))); assert.ok(titles('AT+CPSMS=1\nERROR\nAT+CEREG=5\nOK').some(t => /failed/.test(t))); });
 test('SIM state', () => {
   assert.ok(!titles('+CME ERROR: 11\n+CPIN: READY').some(t => /SIM/.test(t))); assert.ok(titles('+CME ERROR: 50\n+CPIN: READY').some(t => /incorrect parameters/.test(t))); assert.match(titles('+CEREG: 1\n+CPIN: nonsense')[0], /^Connected/); assert.equal(decodeModem('+CEREG: 1\n+CPIN: nonsense').unknown, 1);
   assert.match(titles('+CEREG: 1\n+CME ERROR: 10')[0], /SIM not inserted/); assert.match(titles('+CEREG: 1\n+CPIN: SIM PIN2')[0], /^Connected/); assert.match(titles('+CME ERROR: SIM not inserted')[0], /SIM problem/);
