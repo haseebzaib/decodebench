@@ -109,6 +109,18 @@ export function mbed(v) {
 const official = x => `MBEDTLS_ERR_${x[1]}: ${x[2]}${x[3] ? ` (Mbed TLS ${x[3] === 2 ? '2.28' : '3.6'})` : ''}`;
 const clean = s => s.replace(/^\* /, '');
 
+// A whole number: a longer or different token is never cut short to make it fit
+const NUM = '(-?(?:0x[0-9a-f]+|\\d+))(?!\\w|\\.\\d)', number = t => (/0x/i.test(t) ? (t[0] === '-' ? -1 : 1) * parseInt(t.replace('-', ''), 16) : +t), re = s => new RegExp(s, 'i');
+const VERIFY = re(`(?:verify error(?:[ :=]+num)?|verify[ _]return[ _]code)[ :=]*${NUM}`), VERIFY_RESULT = re(`(?:verify|verification)[ _](?:result|error|status)[^0-9\\-]{0,90}?${NUM}`), MASK = re(`(?:flags?|verify[ _]result|verification result)[^0-9\\-]{0,12}?${NUM}`);
+const ALERT = [['got', re(`alert number[ :=]*${NUM}`)], ['got', re(`got an alert message, type: \\[\\d+:${NUM}\\]`)], [null, re(`\\balert\\b[^\\n[]{0,30}\\[\\d+:${NUM}\\]`)],
+  [null, re(`\\blevel\\b.*?\\b(?:description|desc|message|msg|code|number)\\b[^0-9\\n]{0,60}?${NUM}`)], [null, re(`\\bdescription\\b[^0-9\\n]{0,60}?${NUM}`)], [null, re(`\\balert(?: (?!level|severity|type|length)[a-z_]+)?[ :=]+\\(?${NUM}`)]];
+// The number of an alert and who sent it, if the line tells
+function findAlert(line) {
+  if (/content type/i.test(line) || !(/\balert/i.test(line) || /^description\b.*\(\d+\)$/i.test(line))) return null;
+  const out = /\b(send|sent|sending|write|wrote|writing|outgoing)\b|>>>/i.test(line), inc = /\b(got|get|receive[ds]?|receiving|recv|read|incoming)\b|<<</i.test(line), dir = out === inc ? null : out ? 'sent' : 'got';
+  for (const [d, x] of ALERT) { const m = line.match(x); if (m) return { m, n: number(m[1]), dir: d && !out ? d : dir }; }
+  const l = line.match(/\balert (?:level|severity)[ :=]*\(?(\d+|warning|fatal)/i); return l ? { none: `Alert level ${l[1]}${l[1] === '2' ? ' (fatal)' : l[1] === '1' ? ' (warning)' : ''}. The line does not have the alert number, which says what happened` } : null;
+}
 export function decodeTls(input) {
   const rows = [], hits = [], text = input.replace(/\x1b\[[0-9;]*[A-Za-z]/g, ''); let unknown = 0;
   const wide = text.trim().split(/\s+/).length <= 3; // only a code, without any log around it
@@ -117,15 +129,15 @@ export function decodeTls(input) {
     const hit = (rank, level, key, help, fact, extra = {}) => { row.facts.push(clean(fact)); row.kind = level === 'info' ? 'info' : 'bad'; if (help) hits.push({ rank, level, key, title: help[0], text: help[1], checks: help[2], line: row.line, ...extra }); };
     const tlsy = /mbedtls|tls|ssl|x509|x\.509|cert|handshake|psa|alert/i.test(line);
     const used = []; const take = m => { for (const [a, b] of used) if (m.index < b && m.index + m[0].length > a) return false; used.push([m.index, m.index + m[0].length]); return true; };
-    // OpenSSL: "SSL alert number 48", Mbed TLS debug: "got an alert message, type: [2:40]"
-    let m = line.match(/send alert level=\d+ message=(\d{1,3})/i); if (m && take(m)) alert(+m[1], hit, true);
-    m = line.match(/alert number (\d{1,3})/i) || line.match(/alert message, type: \[\d+:(\d{1,3})\]/i) || line.match(/\balert(?: \w+)?[ :=]+\(?(\d{1,3})\)?(?!\d|\.)/i);
-    if (m && take(m)) alert(+m[1], hit); else if ((m = line.match(/alert (?:message )?(?:.*description[ :=]+)(\d{1,3})/i)) && take(m)) alert(+m[1], hit);
-    // OpenSSL verification
-    m = line.match(/(?:verify error:num=|Verify return code: |verify error[ :=]+)(\d{1,3})/i); if (m && take(m)) { const e = OPENSSL.find(x => x[0] === +m[1]); if (+m[1] === 0) { row.facts.push('The certificate check passed'); row.kind = 'good'; } else if (e) { const f = OSSL_HELP[e[0]]; hit(5, 'bad', `v${e[0]}`, f ? FLAG_HELP[f] : [`Certificate check failed: ${e[1]}`, 'OpenSSL gives this reason.', ['Check the certificate and its chain in the certificate checker.']], `OpenSSL verification error ${e[0]}: ${e[1]}`); } }
+    const al = findAlert(line); let m;
+    if (al?.none) row.facts.push(al.none); else if (al && take(al.m)) alert(al.n, hit, al.dir || (/0x7780/i.test(text) ? 'got' : null));
+    // OpenSSL has a list of single errors, Mbed TLS adds flags together. The name of the library or the text next to the number tells which one it is.
+    const said = OPENSSL.filter(x => x[1].length > 11 && line.toLowerCase().includes(x[1].toLowerCase())).sort((x, y) => y[1].length - x[1].length)[0], ossl = said || /openssl|x509_v_|curl/i.test(line) || (/openssl/i.test(text) && !/mbedtls/i.test(text));
+    m = line.match(VERIFY) || (ossl && line.match(VERIFY_RESULT));
+    if (m && take(m)) opensslHit(number(m[1]), said, row, hit); else if (said && /verif|openssl|ssl certificate/i.test(line)) opensslHit(said[0], said, row, hit);
     // Verification flags, as a number or as text
-    m = line.match(/(?:flags?|verify(?:_| )result|verification result)\D{0,12}?(?:\(?0x([0-9a-f]{1,8})|(\d{1,7}))\b/i);
-    if (m && take(m)) { const v = m[1] ? parseInt(m[1], 16) : +m[2]; flags(v, row, hit); }
+    m = line.match(MASK);
+    if (m && take(m)) { const v = number(m[1]); if (v >= -1 && v <= 0xffffffff) { flags(v >>> 0, row, hit); const o = !/0x/i.test(m[1]) && v > 0 && OPENSSL.find(x => x[0] === v); if (o && /verif/i.test(m[0]) && !/mbedtls/i.test(text)) row.facts.push(`Read as Mbed TLS flags. If the number comes from OpenSSL, it means: ${o[1]}`); } }
     for (const [v, name, t] of FLAGS) if (line.toLowerCase().includes(t.replace(/\.$/, '').toLowerCase())) flag(v, name, t, hit);
     // Names
     for (const x of line.matchAll(/MBEDTLS_ERR_([A-Z0-9_]+)|\b(ESP_ERR_(?:ESP_TLS|MBEDTLS)_[A-Z0-9_]+)|\b(PSA_ERROR_[A-Z_]+)|MBEDTLS_X509_(BAD(?:CERT|CRL)_[A-Z_]+)/g)) {
@@ -138,7 +150,7 @@ export function decodeTls(input) {
     m = line.match(/errno\D{0,8}(\d{1,3})\b/i); if (m && take(m) && +m[1]) row.facts.push(ERRNO[m[1]] ? `errno ${m[1]} on ESP-IDF and newlib is ${ERRNO[m[1]]}` : `errno ${m[1]}`);
     for (const [re, level, ...help] of PHRASES) if (re.test(line)) hit(4, level, help[0], help, help[0]);
     // Numbers: -0x2700, 0x2700, -9984, 0x801a
-    for (const x of line.matchAll(/(?<![\w.])(-?)\s?0x([0-9a-f]{1,8})\b|(?<![\w.:-])-(\d{1,5})\b(?![.\w])/gi)) {
+    for (const x of line.matchAll(/(?<![\w.])(-?)\s?0x([0-9a-f]{1,8})\b|(?<![\w.-])(?<!\d:)-(\d{1,5})\b(?!\w|\.\d)/gi)) {
       if (!take(x)) continue; let v, neg;
       if (x[3] !== undefined) { v = +x[3]; neg = true; } else { v = parseInt(x[2], 16); neg = x[1] === '-'; if (!neg && v > 0xffff0000) { v = 2 ** 32 - v; neg = true; } }
       if (x[3] !== undefined && !wide && !/(?:return(?:ed|s)?|ret(?:val)?|rc|err(?:or)?|code|failed|status)\b\W{0,4}$/i.test(line.slice(0, x.index))) continue; // -65 can be anything, such as a signal level
@@ -160,10 +172,27 @@ export function decodeTls(input) {
   if (!summary.length) summary.push({ level: 'info', title: unknown ? 'This code is not known' : 'Values decoded', text: unknown ? 'It is not an error code of Mbed TLS 2.28 or 3.6. It may come from another library, or from the application itself.' : 'The lines below have the details.', checks: unknown ? ['Look for the function that returned it, and search for the number in its header file.'] : [] });
   return { ok: true, rows, summary, unknown };
 }
-function alert(n, hit, sent) {
-  const e = ALERTS.find(x => x[0] === n), h = ALERT_HELP[n];
-  if (sent && e && n) { const cert = n >= 42 && n <= 48 && n !== 47; hit(cert ? 3 : 4, 'bad', `s${n}`, [cert ? 'The device rejected the certificate of the other side' : `The device ended the connection: ${e[1].toLowerCase()}`, `It sent alert ${n} (${e[1].toLowerCase()}) and closed the connection.`, cert ? [CA, CLOCK] : ['The Mbed TLS code in the same log has the reason.']], `The device sent TLS alert ${n}: ${e[1].toLowerCase()}`); return; }
-  if (!e) { hit(2, 'bad', `a${n}`, [`Alert ${n} is not in the standard list`, 'The number is not a known TLS alert.', []], `TLS alert ${n}: not known`); return; } const name = e[1].toLowerCase(); hit(6, h?.[3] || 'bad', `a${n}`, h || [`TLS alert ${n}: ${name}`, 'The other side ended the connection with this alert.', ['Check the log of the other side.']], `TLS alert ${n}: ${name}`, { isAlert: true }); }
+function alert(n, hit, dir) {
+  const e = ALERTS.find(x => x[0] === n), h = ALERT_HELP[n], cert = n >= 42 && n <= 48 && n !== 47;
+  if (!e) { hit(2, 'bad', `a${n}`, [`Alert ${n} is not in the standard list`, 'The number is not a known TLS alert.', []], `TLS alert ${n}: not known`); return; }
+  const name = e[1].toLowerCase();
+  if (dir === 'sent') {
+    const help = n === 0 ? ['The device closed the TLS connection normally', 'It sent close_notify, the regular end of TLS. This is not an error.', ['If it closes too early, look at the program above TLS: a timeout, or a finished request.']]
+      : [cert ? 'The device rejected the certificate of the other side' : `The device ended the connection: ${name}`, `It sent alert ${n} (${name}) and closed the connection.`, cert ? [CA, CLOCK] : ['The Mbed TLS code in the same log has the reason.']];
+    hit(n === 0 ? 2 : cert ? 3 : 4, n === 0 ? 'info' : 'bad', `s${n}`, help, `The device sent TLS alert ${n}: ${name}`); return;
+  }
+  if (dir === 'got' || !h) { hit(6, h?.[3] || 'bad', `a${n}`, h || [`TLS alert ${n}: ${name}`, 'One side ended the connection with this alert.', ['Check the logs of both sides.']], `TLS alert ${n}: ${name}`, { isAlert: true }); return; }
+  // The advice depends on who sent it, and this line does not tell
+  hit(6, h[3] || 'bad', `a${n}`, n === 0 ? ['A TLS connection was closed normally', 'close_notify is the regular end of TLS, not an error.', []]
+    : [`TLS alert ${n}: ${name}`, `The log does not show which side sent it. If the other side did: ${h[0][0].toLowerCase()}${h[0].slice(1)}.${cert ? ' If your device did: it rejected the certificate of the other side.' : ''}`, h[2]], `TLS alert ${n}: ${name}`, { isAlert: true });
+}
+function opensslHit(v, said, row, hit) {
+  if (v === 0 && !said) { row.facts.push('The certificate check passed'); row.kind = 'good'; return; }
+  const e = OPENSSL.find(x => x[0] === v);
+  if (said && said[0] !== v) { hit(4, 'bad', `v${v}`, ['Number and text do not agree', `The line has the number ${v}, but the text "${said[1]}" belongs to error ${said[0]} of OpenSSL.`, ['Copy the line again. The numbers can also differ in very old versions.']], `OpenSSL verification error ${v}, but the text is that of ${said[0]}`); return; }
+  if (!e) { hit(4, 'bad', `v${v}`, [`Verification error ${v} is not known`, 'The certificate check did not pass, but this number is not in the list of OpenSSL.', ['Look at the text next to the number.']], `OpenSSL verification error ${v}: not known`); return; }
+  const f = OSSL_HELP[v]; hit(5, 'bad', `v${v}`, f ? FLAG_HELP[f] : [`Certificate check failed: ${e[1]}`, 'OpenSSL gives this reason.', ['Check the certificate and its chain in the certificate checker.']], `OpenSSL verification error ${v}: ${e[1]}`);
+}
 function flag(v, name, t, hit) { hit(5, 'bad', name, FLAG_HELP[name] || [`Certificate check: ${t.replace(/\.$/, '')}`, 'This is one of the verification flags of Mbed TLS.', []], `Flag ${hex(v)}: ${t.replace(/\.$/, '')}`, { isFlag: true }); }
 function flags(v, row, hit) { if (v === 0) { row.facts.push('No verification flag is set'); return; } if (v === 0xffffffff) { row.facts.push('0xFFFFFFFF: the certificate check has not run'); return; } let rest = v; for (const [b, name, t] of FLAGS) if (v & b) { flag(b, name, t, hit); rest &= ~b; } if (rest) row.facts.push(`Unknown flag bits: ${hex(rest >>> 0)}`); }
 function espHit(e, hit) { const n = e[0] - 0x8000; hit(ESP_HELP[n] && n !== 0x1a ? 3 : 1, 'bad', e[1], ESP_HELP[n] || [`ESP-TLS: ${e[2]}`, `The code is ${e[1]}.`, ['The Mbed TLS code in the lines above has the reason.']], `${hex(e[0])} is ${e[1]}`); }

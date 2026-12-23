@@ -1,6 +1,7 @@
 import { decodeImage, tlvName, tlvText, TLVS, flagList, size } from './mcuboot.js';
 import { $, h, finding, kv, copyButton, setup } from './ui.js';
 import { MCUBOOT } from './samples.js';
+import { isText } from './bytes.js';
 const out = $('#out'), key = $('#key'); let turn = 0, last = null;
 const h32 = v => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(8, '0');
 const cut = s => (s.length > 72 ? [h('code', { class: 'hex' }, s.slice(0, 64) + '\u2026')] : h('code', { class: 'hex' }, s));
@@ -18,4 +19,4 @@ async function show(input) {
   out.replaceChildren(...r.summary.map((s, i) => finding(s, i === 0)), ...parts, copyButton('Copy result as text', plain));
 }
 let t; key.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { if (last !== null) show(last); }, 200); });
-setup({ samples: MCUBOOT, onChange: show, key: 'mcuboot', binary: d => d[0] !== 58, max: 1.6e7 });
+setup({ samples: MCUBOOT, onChange: show, key: 'mcuboot', binary: d => !isText(d), max: 1.6e7 });

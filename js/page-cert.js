@@ -1,3 +1,4 @@
+import { isDer } from './bytes.js';
 import { analyse, date, toC, toPem, toHex, describe, describeText, tree } from './x509.js';
 import { $, h, finding, copyButton, setup } from './ui.js';
 import { CERT } from './samples.js';
@@ -41,5 +42,5 @@ async function show(input) {
   const head = certs && !problem ? [finding({ level: 'good', title: 'No problems found', text: `Checked for use as a TLS ${r.role} on ${date(r.now)}.` }, true)] : [];
   out.replaceChildren(...errs, ...head, ...r.findings.map((f, i) => finding(f, !head.length && i === 0)), h('h2', null, 'What you pasted'), ...r.items.map((it, i) => details(it, i, r)), ...exporter(r));
 }
-const run = setup({ samples: CERT, onChange: show, binary: d => d[0] === 48, key: 'cert' });
+const run = setup({ samples: CERT, onChange: show, binary: isDer, key: 'cert' });
 $('#role').addEventListener('change', run); $('#when').addEventListener('change', run);

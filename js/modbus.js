@@ -1,6 +1,6 @@
 // Modbus RTU, ASCII and TCP frames. No DOM in here, so the tests can import it.
 // Sources: MODBUS Application Protocol V1.1b3, MODBUS over Serial Line V1.02, MODBUS Messaging on TCP/IP V1.0b.
-import { hexRun, withoutStamps, show, hex2, hex4 } from './bytes.js';
+import { hexRun, dumpLine, withoutStamps, show, hex2, hex4 } from './bytes.js';
 import { findSunSpec } from './sunspec.js';
 
 export function crc16(b) { let c = 0xffff; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = c & 1 ? (c >> 1) ^ 0xa001 : c >> 1; } return c; }
@@ -35,7 +35,7 @@ export function shapes(p) {
   if (f & 128) { if (n === 2) add('res', { fn: f & 127, exception: p[1] }); return out; }
   if (isRead(f)) {
     if (n === 5) add('req', { addr: u16(p, 1), qty: u16(p, 3) });
-    if (n >= 3 && p[1] === n - 2 && (f < 3 || p[1] % 2 === 0)) add('res', f < 3 ? { data: p.slice(2) } : { data: p.slice(2), regs: words(p.slice(2)) });
+    if (n >= 2 && p[1] === n - 2 && (f < 3 || p[1] % 2 === 0)) add('res', f < 3 ? { data: p.slice(2) } : { data: p.slice(2), regs: words(p.slice(2)) });
   } else if (f === 5 || f === 6) { if (n === 5) for (const d of ['req', 'res']) add(d, { addr: u16(p, 1), value: u16(p, 3) }); }
   else if (f === 15 || f === 16) {
     if (n === 5) add('res', { addr: u16(p, 1), qty: u16(p, 3) });
@@ -93,7 +93,7 @@ export const ORDERS = { 'A B C D': [0, 1, 2, 3], 'C D A B': [2, 3, 0, 1], 'B A D
 export function as32(a, b) { const raw = [a >> 8, a & 255, b >> 8, b & 255]; return Object.entries(ORDERS).map(([name, o]) => { o.forEach((k, i) => four.setUint8(i, raw[k])); return { name, u32: four.getUint32(0), s32: four.getInt32(0), f32: four.getFloat32(0) }; }); }
 
 export function describe(x) {
-  const F = [], span = (a, n) => (n === 1 ? `address ${a}` : `addresses ${a} to ${a + n - 1}`), f = x.fn;
+  const F = [], span = (a, n) => (n < 1 ? `starting at address ${a}` : n === 1 ? `address ${a}` : `addresses ${a} to ${a + n - 1}`), f = x.fn;
   if (x.exception !== undefined) { const e = EXCEPTIONS[x.exception]; F.push(`Exception ${x.exception}: ${e ? e[0] : 'not in the standard, see the manual of the device'}`); return F; }
   if (isRead(f) && x.dir === 'req') F.push(`Asks for ${x.qty} ${f === 1 ? 'coil' : f === 2 ? 'input' : 'register'}${x.qty === 1 ? '' : 's'}: ${span(x.addr, x.qty)}`);
   else if (isRead(f)) F.push(f < 3 ? `Returns ${x.data.length} byte${x.data.length === 1 ? '' : 's'} of bits` : `Returns ${x.regs.length} register${x.regs.length === 1 ? '' : 's'}`);
@@ -111,10 +111,16 @@ export function describe(x) {
 // Breaks of the rules inside a frame that has a right checksum
 function rules(fr, x) {
   const P = [];
-  if (fr.kind !== 'TCP') { if (fr.unit > 247) P.push(`Address ${fr.unit} is reserved. Devices use 1 to 247.`); if (fr.unit === 0 && x.dir === 'req' && ![5, 6, 15, 16, 22].includes(x.fn)) P.push('Address 0 is a broadcast. No device answers it, so nothing can be read this way.'); }
-  if (x.dir === 'req' && LIMIT[x.fn] && (x.qty < 1 || x.qty > LIMIT[x.fn])) P.push(`${x.qty} is not a valid quantity. The standard allows 1 to ${LIMIT[x.fn]} here.`);
+  if (fr.kind !== 'TCP') { if (fr.unit > 247) P.push(`Address ${fr.unit} is reserved. Devices use 1 to 247.`); if (fr.unit === 0 && x.dir === 'req' && ![5, 6, 15, 16, 22].includes(x.fn)) P.push('Address 0 is a broadcast. No device answers it, so nothing can be read this way.'); if (fr.unit === 0 && x.dir === 'res') P.push('It comes from address 0, which is only for broadcasts. A device answers with its own address, 1 to 247.'); }
+  if (x.qty !== undefined && LIMIT[x.fn] && (x.qty < 1 || x.qty > LIMIT[x.fn])) P.push(`${x.qty} is not a valid quantity. The standard allows 1 to ${LIMIT[x.fn]} here.`);
   if (x.dir === 'req' && x.fn === 23 && (x.qty < 1 || x.qty > 125 || x.wqty < 1 || x.wqty > 121)) P.push('The quantity is not valid. The standard allows 1 to 125 for the read and 1 to 121 for the write.');
-  if (x.qty && x.addr + x.qty > 65536) P.push('The block runs past the last address, 65535.');
+  if (x.dir === 'res' && x.exception === undefined && (isRead(x.fn) || x.fn === 23) && (x.data.length < 1 || x.data.length > 250)) P.push(`The answer has ${x.data.length} data bytes. The standard allows 1 to 250 here.`);
+  if (x.fn === 24 && x.regs && x.regs.length > 31) P.push(`The queue has ${x.regs.length} values. The standard allows 31.`);
+  if (x.qty && x.addr + x.qty > 65536) P.push(`The block${x.fn === 23 ? ' to read' : ''} runs past the last address, 65535.`);
+  if (x.wqty && x.waddr + x.wqty > 65536) P.push('The block to write runs past the last address, 65535.');
+  // Unused bits in the last byte must be 0. In an answer, only the request tells how many are used.
+  const bits = x.fn === 15 && x.dir === 'req' ? x.qty : fr.answer && !fr.problem && x.fn < 3 && x.data ? fr.answer.x.qty : 0;
+  if (bits % 8 && x.data.length === Math.ceil(bits / 8) && x.data[x.data.length - 1] >> (bits % 8)) P.push(`Only ${bits} bit${bits === 1 ? ' is' : 's are'} used, but unused bits in the last byte (${hex2(x.data[x.data.length - 1])}) are not 0.`);
   if (x.dir === 'req' && x.fn === 15 && x.count !== Math.ceil(x.qty / 8)) P.push(`The byte count is ${x.count}, but ${x.qty} coils need ${Math.ceil(x.qty / 8)}.`);
   if (x.dir === 'req' && x.fn === 16 && x.count !== x.qty * 2) P.push(`The byte count is ${x.count}, but ${x.qty} registers need ${x.qty * 2}.`);
   if (x.dir === 'req' && x.fn === 23 && x.count !== x.wqty * 2) P.push(`The byte count is ${x.count}, but ${x.wqty} registers need ${x.wqty * 2}.`);
@@ -129,6 +135,8 @@ function answers(q, r) {
   if (a.fn === 23) return b.data.length === a.qty * 2 ? '' : `The request asked for ${a.qty} registers, but the answer has ${b.data.length / 2}.`;
   if ([5, 6].includes(a.fn)) return a.addr === b.addr && a.value === b.value ? '' : 'The answer does not repeat the address and value of the request.';
   if (a.fn === 22) return a.addr === b.addr && a.and === b.and && a.or === b.or ? '' : 'The answer does not repeat the request.';
+  if (a.fn === 8) return a.sub !== b.sub ? null : a.sub === 0 && a.value !== b.value ? 'The answer does not return the data of the request.' : '';
+  if (a.fn === 21) return show(a.data) === show(b.data) ? '' : 'The answer does not repeat the request.';
   if ([15, 16].includes(a.fn)) return a.addr === b.addr && a.qty === b.qty ? '' : 'The answer confirms a different address or quantity.';
   return '';
 }
@@ -144,12 +152,12 @@ export function decodeModbus(input) {
     if (m && +m[1] < 65536) { const v = /^0x/i.test(m[2]) ? parseInt(m[2], 16) : +m[2]; if (v >= -32768 && v <= 65535) { row.reg = [+m[1], v & 65535]; return; } }
     m = line.match(/(?:^|[\s"'\]>)])(?::|0?>):?([0-9a-f]{6,512})\s*(?:\\r\\n|<CR><LF>|["'])*\s*$/i) || line.match(/(?:^|[^0-9a-f]):([0-9a-f]{6,512})\s*(?:\\r\\n|<CR><LF>|["'])*\s*$/i);
     if (m && m[1].length % 2 === 0) { const b = Uint8Array.from(m[1].match(/../g), x => parseInt(x, 16)), body = b.slice(0, -1), sum = lrc(body); const f = frame('ASCII', b[0], b.slice(1, -1), b); if (sum === b[b.length - 1] || f.fits.length) { if (sum !== b[b.length - 1]) { f.badCrc = true; row.found = { level: 'bad', title: 'Wrong LRC', text: `This Modbus ASCII frame ends with ${hex2(b[b.length - 1])}, but it should end with ${hex2(sum)}.`, checks: ['The LRC is the negative sum of all bytes after the colon, calculated on the bytes and not on the characters.'] }; } row.frames.push(f); return; } }
-    const off = line.match(/^(?:0x)?([0-9a-f]{4,8})(?::\s*|\s{1,4})(?=(?:[0-9a-f]{2}[\s-]+){2})/i);
-    const run = hexRun(off ? line.slice(off[0].length).replace(/\s{2,}[|].*$|\s{3,}\S*[^0-9a-f\s]\S*.*$/i, '') : line); if (!run) return;
+    const d = dumpLine(line, dump ? dump.bytes.length : null), off = d && d.offset !== null, tokens = n => ({ tokens: n, digits: '', before: '', bytes: d.bytes });
+    const run = d && (off || d.column) ? tokens([]) : hexRun(line); if (!run) return;
     row.hint = REQ.test(withoutStamps(line).slice(0, line.length - run.digits.length)) && !RES.test(run.before) ? 'req' : RES.test(run.before) && !REQ.test(run.before) ? 'res' : null;
-    if (off && dump && parseInt(off[1], 16) === dump.bytes.length && dump.bytes.length) { dump.bytes = Uint8Array.from([...dump.bytes, ...run.bytes]); row.joined = dump; return; }
+    if (off && dump && d.offset === dump.bytes.length && dump.bytes.length) { dump.bytes = Uint8Array.from([...dump.bytes, ...run.bytes]); row.joined = dump; return; }
     if (run.tokens.length > 1 && run.tokens.every(t => t.length === 4)) row.words = run.tokens.map(t => parseInt(t, 16));
-    row.bytes = run.bytes; dump = off && parseInt(off[1], 16) === 0 ? row : null;
+    row.bytes = run.bytes; dump = off && d.offset === 0 ? row : null;
   });
   // "01 03 00 00 00 02 C4 0B" is a normal RTU request, but its bytes also fit the TCP header. So a right CRC wins,
   // and a TCP frame without data does not count if the same bytes have the shape of an RTU frame.
@@ -165,16 +173,25 @@ export function decodeModbus(input) {
     if (!s.frames.length && !r.words) { let b = [...r.bytes]; for (let k = i + 1; k < Math.min(rows.length, i + 20) && rows[k].bytes && !solve(rows[k].bytes).frames.length; k++) { b = b.concat([...rows[k].bytes]); const t = solve(Uint8Array.from(b)); if (t.frames.length && !t.junk.length) { s = t; for (let j = i + 1; j <= k; j++) { rows[j].bytes = null; rows[j].joined = r; } break; } } }
     if (s.frames.length) { r.words = null; r.frames = s.frames; r.junk = s.junk; } else if (r.words) lists.push(...r.words); else { r.found = diagnose(r.bytes); if (r.found.guess) r.frames = [r.found.guess]; }
   }
-  // Pair requests with answers, from top to bottom
+  // Pair requests with answers, from top to bottom. RTU, ASCII and TCP are different connections, so each has its own open requests.
+  // A damaged frame proves nothing: it neither answers a request nor opens one.
   const all = rows.flatMap(r => r.frames.map(f => Object.assign(f, { row: r }))), pairs = []; let open = [];
   const close = (q, why) => { if (!q.answered && !q.badCrc) { q.silent = why; } };
   for (const f of all) {
     const req = f.fits.find(x => x.dir === 'req'), res = f.fits.find(x => x.dir === 'res'); f.x = null; let match = null;
-    const cand = f.kind === 'TCP' ? open.filter(q => q.tid === f.tid) : open.slice(-1);
+    const mine = open.filter(q => q.kind === f.kind), others = open.filter(q => q.kind !== f.kind), cand = f.kind === 'TCP' ? mine.filter(q => q.tid === f.tid).reverse() : mine.slice(-1);
+    if (f.badCrc) {
+      const q = mine[mine.length - 1], isAnswer = !req || f.row.hint === 'res' || (res && f.row.hint !== 'req' && q && answers(q, { unit: f.unit, x: res }) !== null);
+      f.x = (isAnswer ? res : req) || req || res || null; if (isAnswer) { if (q) q.damaged = true; } else { for (const p of mine) close(p, true); open = others; } continue;
+    }
     if (res) for (const q of cand) { const p = answers(q, { unit: f.unit, x: res }); if (p !== null) { match = { q, p }; break; } }
     const asRes = match && !(req && f.row.hint === 'req') && (!req || match.p === '' || f.row.hint === 'res');
     if (asRes) { f.x = res; f.answer = match.q; match.q.answered = f; f.problem = match.p; pairs.push([match.q, f]); open = open.filter(q => q !== match.q); }
-    else { f.x = req && f.row.hint !== 'res' ? req : res || req || null; if (f.x && f.x.dir === 'req') { if (f.kind !== 'TCP') for (const q of open) close(q, true); if (f.kind !== 'TCP') open = []; if (!f.badCrc) open.push(f); } else if (f.x) { f.orphan = true; if (f.kind !== 'TCP') { for (const q of open) close(q, true); open = []; } } }
+    else {
+      f.x = req && f.row.hint !== 'res' ? req : res || req || null; if (!f.x) continue; f.orphan = f.x.dir === 'res';
+      if (f.kind !== 'TCP') { for (const q of mine) close(q, true); open = others; }
+      if (!f.orphan && (f.kind === 'TCP' || f.unit !== 0)) open.push(f); // nobody answers a broadcast on a serial line
+    }
   }
   // Registers whose address is known: from answered reads and from writes
   const units = new Map(), store = (u, a, list, how) => { const k = `${u}/${how}`; if (!units.has(k)) units.set(k, { unit: u, table: how, map: new Map() }); list.forEach((v, i) => units.get(k).map.set(a + i, v)); };
@@ -217,7 +234,7 @@ function summarise(rows, all, pairs, blocks, sun) {
   for (const f of all) if (f.problem) add('bad', 'The answer does not fit the request', `Lines ${f.answer.row.line} and ${f.row.line}: ${f.problem}`, ['The answer may belong to an earlier request that timed out. Wait long enough before the next request, and clear the receive buffer.']);
   for (const f of all) if (f.rules?.length && !f.badCrc) add('bad', 'The frame breaks a rule of the standard', `${at(f)[0].toUpperCase()}${at(f).slice(1)}: ${f.rules.join(' ')}`);
   const lead = all.filter(f => f.kind === 'RTU' && f.row.junk?.some(j => j.at === 0 && j.bytes.length <= 3)); if (lead.length) add('warn', 'Extra bytes before the frame', `Line ${lead[0].row.line} has ${show(lead[0].row.junk[0].bytes)} before a valid frame.`, ['On RS-485 this often comes from switching the driver. Add bias resistors, or ignore the byte that appears when the direction changes.', 'A device that times gaps strictly may reject such a frame.']);
-  const silent = all.filter(f => f.silent && f.unit !== 0), wrong = silent.filter(q => { const n = all[all.indexOf(q) + 1]; return n && n.x?.dir === 'res'; });
+  const silent = all.filter(f => f.silent && !f.damaged), wrong = silent.filter(q => { const n = all[all.indexOf(q) + 1]; return n && n.x?.dir === 'res' && n.kind === q.kind; });
   if (silent.length) add('bad', silent.length === 1 ? 'A request got no answer' : `${silent.length} requests got no answer`, `${silent.length === 1 ? 'The request' : 'The first one is'} on ${at(silent[0])}, to ${silent[0].kind === 'TCP' ? 'unit' : 'device'} ${silent[0].unit}${silent.length === 1 ? ',' : ', and'} is followed by ${wrong.length ? 'an answer that does not belong to it' : 'another request'}.`, ['Check the address of the device, then baud rate and parity.', 'On RS-485, try swapping A and B: manufacturers do not agree on the names.', 'A device also stays silent when it receives a frame with a wrong CRC.']);
   for (const s of sun) sunSummary(s, add);
   const ok = pairs.filter(([, r]) => !r.problem && r.x.exception === undefined);
@@ -244,5 +261,7 @@ function sunSummary({ block, found: s }, add) {
   }
   const part = s.models.filter(m => !m.whole); if (part.length) add('info', 'Some models are not complete in this log', `${part.map(m => `Model ${m.id}: ${m.problems[0].toLowerCase()}`).join('. ')}.`);
   if (s.base !== undefined && block.table === 'holding' && ![0, 40000, 50000].includes(s.base)) add('warn', `The SunSpec block starts at address ${s.base}`, 'The standard allows only 0, 40000 and 50000, so other software may not find it.');
+  if (s.badEnd) add('bad', 'The end of the SunSpec block is not valid', `At address ${s.badEnd.at} the end marker FFFF has the length ${s.badEnd.len}. The standard allows only FFFF 0000.`, ['Other software may keep reading after this address, or refuse the device. The models before it are not affected.']);
+  if (s.openEnd !== undefined) add('info', 'The end marker is not complete in the log', `Address ${s.openEnd} has the end marker FFFF, but the register after it is missing. It must be 0.`);
   if (s.stopped && s.base !== undefined) add('info', 'The end of the SunSpec block is not in the log', s.stopped.len === 0 ? `At address ${s.stopped.at} there is model ${s.stopped.id} with length 0, so the list cannot be followed further.` : `The next model starts at address ${s.stopped.at}. Read from there until the model number is 0xFFFF.`);
 }
