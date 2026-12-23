@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>UART decoder: find the baud rate and settings from garbage characters</title>
+<meta name="description" content="Paste the unreadable characters from your serial terminal. The decoder works out the baud rate, parity and inversion of the sender, and often the text.">
+<meta property="og:title" content="UART decoder: find the baud rate and settings from garbage characters">
+<meta property="og:description" content="Paste the unreadable characters from your serial terminal. The decoder works out the baud rate, parity and inversion of the sender, and often the text.">
+<meta property="og:type" content="website">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/site.css">
+<script type="module" src="../js/page-uart.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 58 14" aria-hidden="true"><rect x="0.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="7.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="14.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="21.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="30.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="37.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="44.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="51.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/></svg>DecodeBench</a>
+<nav aria-label="Main"><a href="../hardfault-decoder/">HardFault</a> <a href="../at-command-decoder/">Modem log</a> <a href="../modbus-decoder/">Modbus</a> <a href="../uart-decoder/" aria-current="page">UART</a> <a href="../tls-error-decoder/">TLS errors</a> <a href="../certificate-checker/">Certificate</a> <a href="../mcuboot-image-checker/">MCUboot</a> <a href="../about/">About</a></nav>
+</div></header>
+<main id="main"><div class="wrap">
+<h1>UART settings decoder</h1>
+<p class="lead">Garbage in the terminal? Paste it, and find out how the sender is really set up.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Received bytes as hex</label>
+    <textarea id="input" class="wrap-lines" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="80 98 66 06 9E E0 9E FE 9E 00 98 7E"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
+    <div class="opts"><label for="baud">Your baud rate<input type="text" id="baud" inputmode="numeric" value="115200" list="rates" size="10"></label> <label for="format">Your format<select id="format"><option selected>8N1</option><option>8E1</option><option>8O1</option><option>7E1</option><option>7O1</option></select></label></div>
+    <datalist id="rates"><option value="9600"><option value="19200"><option value="38400"><option value="57600"><option value="74880"><option value="115200"><option value="230400"><option value="460800"><option value="921600"></datalist>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="baud">wrong baud rate</button>  <button type="button" data-sample="parity">wrong parity</button>  <button type="button" data-sample="clock">wrong clock</button>  <button type="button" data-sample="edges">logic analyser</button> </div>
+    <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>With wrong settings, a serial terminal shows garbage. But the garbage is not random: it follows from the real settings of the sender. This page tries every usual setting and finds the one that turns your bytes back into text.</p>
+<div class="pair"><p>You read at 115200 and get</p><pre>80 98 66 06 9E E0 9E FE 9E 00 98 7E ...</pre><p>You find out</p><strong>The sender probably uses 57 600 baud</strong></div>
+<h3>How to use it</h3>
+<ol><li>Enter the settings of your terminal.</li><li>Copy the received bytes as hex, at least 10 and better 30. Text copied from the window often has lost bytes.</li><li>Paste them. If the result is "not known", read again at a faster rate and paste the new bytes.</li></ol>
+<p>It also reads edge times from a logic analyser, for example the CSV export of Saleae Logic. Or type one pulse length, such as <code>8.68us</code>.</p>
+<p><button type="button" data-sample="baud" data-name="wrong baud rate">Show me an example</button></p>
+</div></div></div>
+</div>
+
+<h2 id="limits">What it can and cannot find</h2>
+<div class="tablewrap"><table><thead><tr><th scope="col">Setting</th><th scope="col">From bytes</th><th scope="col">From edge times</th></tr></thead><tbody>
+<tr><td>Baud rate, sender slower than you</td><td>Usually, down to about a tenth of your rate</td><td>Measured</td></tr>
+<tr><td>Baud rate, sender faster than you</td><td>Rarely. Too much is lost</td><td>Measured</td></tr>
+<tr><td>Parity and 7 or 8 bits</td><td>If the rate is not too far off</td><td>Yes</td></tr>
+<tr><td>Inverted signal</td><td>If the rate is not too far off</td><td>Yes</td></tr>
+<tr><td>One or two stop bits</td><td>No</td><td>No. Two stop bits look like a short pause</td></tr>
+<tr><td>Binary data at a wrong rate</td><td>No. Only text can be recognised</td><td>Yes</td></tr></tbody></table></div>
+<p>If the bytes do not prove anything, the page says so and does not guess. This is why reading too fast is better than reading too slowly: the fast receiver still sees every edge of the signal.</p>
+
+<h2 id="causes">Usual causes of garbage</h2>
+<ul>
+  <li><strong>Different baud rates.</strong> The most common case. The boot ROM of an ESP8266 prints at 74880 baud, so its first lines are unreadable at 115200.</li>
+  <li><strong>Wrong crystal value in the firmware.</strong> If the code expects a 25 MHz crystal and the board has 8 MHz, every rate is wrong by the same factor. On STM32 this is <code>HSE_VALUE</code>.</li>
+  <li><strong>Parity.</strong> Many meters and older instruments use 7E1. Read as 8N1, about half of the characters are wrong.</li>
+  <li><strong>RS-232 levels on a logic input.</strong> The signal is inverted and up to 15 V, which can damage the input.</li>
+  <li><strong>Missing ground.</strong> Then the bytes change from one try to the next, and no setting helps.</li>
+</ul>
+
+<h2 id="rates">Baud rate and bit time</h2>
+<div class="tablewrap"><table><thead><tr><th scope="col">Baud</th><th scope="col">One bit</th><th scope="col">One character (8N1)</th></tr></thead><tbody>
+<tr><td>1200</td><td>833.3 µs</td><td>8.33 ms</td></tr>
+<tr><td>2400</td><td>416.7 µs</td><td>4.17 ms</td></tr>
+<tr><td>4800</td><td>208.3 µs</td><td>2.08 ms</td></tr>
+<tr><td>9600</td><td>104.2 µs</td><td>1042 µs</td></tr>
+<tr><td>19200</td><td>52.08 µs</td><td>520.8 µs</td></tr>
+<tr><td>38400</td><td>26.04 µs</td><td>260.4 µs</td></tr>
+<tr><td>57600</td><td>17.36 µs</td><td>173.6 µs</td></tr>
+<tr><td>115200</td><td>8.681 µs</td><td>86.81 µs</td></tr>
+<tr><td>230400</td><td>4.34 µs</td><td>43.4 µs</td></tr>
+<tr><td>460800</td><td>2.17 µs</td><td>21.7 µs</td></tr>
+<tr><td>921600</td><td>1.085 µs</td><td>10.85 µs</td></tr>
+</tbody></table></div>
+<p>As a rule of thumb, both sides together may be about 4% apart with 8N1. Above that, the last bits of a character are read wrongly.</p>
+
+<h2 id="ascii">ASCII table</h2>
+<div class="ascii"><div class="tablewrap"><table><thead><tr><th scope="col">Dec</th><th scope="col">Hex</th><th scope="col">Char</th></tr></thead><tbody>
+<tr><td>0</td><td><code>00</code></td><td>NUL</td></tr>
+<tr><td>1</td><td><code>01</code></td><td>SOH</td></tr>
+<tr><td>2</td><td><code>02</code></td><td>STX</td></tr>
+<tr><td>3</td><td><code>03</code></td><td>ETX</td></tr>
+<tr><td>4</td><td><code>04</code></td><td>EOT</td></tr>
+<tr><td>5</td><td><code>05</code></td><td>ENQ</td></tr>
+<tr><td>6</td><td><code>06</code></td><td>ACK</td></tr>
+<tr><td>7</td><td><code>07</code></td><td>BEL</td></tr>
+<tr><td>8</td><td><code>08</code></td><td>BS</td></tr>
+<tr><td>9</td><td><code>09</code></td><td>TAB</td></tr>
+<tr><td>10</td><td><code>0A</code></td><td>LF</td></tr>
+<tr><td>11</td><td><code>0B</code></td><td>VT</td></tr>
+<tr><td>12</td><td><code>0C</code></td><td>FF</td></tr>
+<tr><td>13</td><td><code>0D</code></td><td>CR</td></tr>
+<tr><td>14</td><td><code>0E</code></td><td>SO</td></tr>
+<tr><td>15</td><td><code>0F</code></td><td>SI</td></tr>
+<tr><td>16</td><td><code>10</code></td><td>DLE</td></tr>
+<tr><td>17</td><td><code>11</code></td><td>DC1 (XON)</td></tr>
+<tr><td>18</td><td><code>12</code></td><td>DC2</td></tr>
+<tr><td>19</td><td><code>13</code></td><td>DC3 (XOFF)</td></tr>
+<tr><td>20</td><td><code>14</code></td><td>DC4</td></tr>
+<tr><td>21</td><td><code>15</code></td><td>NAK</td></tr>
+<tr><td>22</td><td><code>16</code></td><td>SYN</td></tr>
+<tr><td>23</td><td><code>17</code></td><td>ETB</td></tr>
+<tr><td>24</td><td><code>18</code></td><td>CAN</td></tr>
+<tr><td>25</td><td><code>19</code></td><td>EM</td></tr>
+<tr><td>26</td><td><code>1A</code></td><td>SUB</td></tr>
+<tr><td>27</td><td><code>1B</code></td><td>ESC</td></tr>
+<tr><td>28</td><td><code>1C</code></td><td>FS</td></tr>
+<tr><td>29</td><td><code>1D</code></td><td>GS</td></tr>
+<tr><td>30</td><td><code>1E</code></td><td>RS</td></tr>
+<tr><td>31</td><td><code>1F</code></td><td>US</td></tr>
+</tbody></table></div><div class="tablewrap"><table><thead><tr><th scope="col">Dec</th><th scope="col">Hex</th><th scope="col">Char</th></tr></thead><tbody>
+<tr><td>32</td><td><code>20</code></td><td>space</td></tr>
+<tr><td>33</td><td><code>21</code></td><td>!</td></tr>
+<tr><td>34</td><td><code>22</code></td><td>&quot;</td></tr>
+<tr><td>35</td><td><code>23</code></td><td>#</td></tr>
+<tr><td>36</td><td><code>24</code></td><td>$</td></tr>
+<tr><td>37</td><td><code>25</code></td><td>%</td></tr>
+<tr><td>38</td><td><code>26</code></td><td>&amp;</td></tr>
+<tr><td>39</td><td><code>27</code></td><td>'</td></tr>
+<tr><td>40</td><td><code>28</code></td><td>(</td></tr>
+<tr><td>41</td><td><code>29</code></td><td>)</td></tr>
+<tr><td>42</td><td><code>2A</code></td><td>*</td></tr>
+<tr><td>43</td><td><code>2B</code></td><td>+</td></tr>
+<tr><td>44</td><td><code>2C</code></td><td>,</td></tr>
+<tr><td>45</td><td><code>2D</code></td><td>-</td></tr>
+<tr><td>46</td><td><code>2E</code></td><td>.</td></tr>
+<tr><td>47</td><td><code>2F</code></td><td>/</td></tr>
+<tr><td>48</td><td><code>30</code></td><td>0</td></tr>
+<tr><td>49</td><td><code>31</code></td><td>1</td></tr>
+<tr><td>50</td><td><code>32</code></td><td>2</td></tr>
+<tr><td>51</td><td><code>33</code></td><td>3</td></tr>
+<tr><td>52</td><td><code>34</code></td><td>4</td></tr>
+<tr><td>53</td><td><code>35</code></td><td>5</td></tr>
+<tr><td>54</td><td><code>36</code></td><td>6</td></tr>
+<tr><td>55</td><td><code>37</code></td><td>7</td></tr>
+<tr><td>56</td><td><code>38</code></td><td>8</td></tr>
+<tr><td>57</td><td><code>39</code></td><td>9</td></tr>
+<tr><td>58</td><td><code>3A</code></td><td>:</td></tr>
+<tr><td>59</td><td><code>3B</code></td><td>;</td></tr>
+<tr><td>60</td><td><code>3C</code></td><td>&lt;</td></tr>
+<tr><td>61</td><td><code>3D</code></td><td>=</td></tr>
+<tr><td>62</td><td><code>3E</code></td><td>></td></tr>
+<tr><td>63</td><td><code>3F</code></td><td>?</td></tr>
+</tbody></table></div><div class="tablewrap"><table><thead><tr><th scope="col">Dec</th><th scope="col">Hex</th><th scope="col">Char</th></tr></thead><tbody>
+<tr><td>64</td><td><code>40</code></td><td>@</td></tr>
+<tr><td>65</td><td><code>41</code></td><td>A</td></tr>
+<tr><td>66</td><td><code>42</code></td><td>B</td></tr>
+<tr><td>67</td><td><code>43</code></td><td>C</td></tr>
+<tr><td>68</td><td><code>44</code></td><td>D</td></tr>
+<tr><td>69</td><td><code>45</code></td><td>E</td></tr>
+<tr><td>70</td><td><code>46</code></td><td>F</td></tr>
+<tr><td>71</td><td><code>47</code></td><td>G</td></tr>
+<tr><td>72</td><td><code>48</code></td><td>H</td></tr>
+<tr><td>73</td><td><code>49</code></td><td>I</td></tr>
+<tr><td>74</td><td><code>4A</code></td><td>J</td></tr>
+<tr><td>75</td><td><code>4B</code></td><td>K</td></tr>
+<tr><td>76</td><td><code>4C</code></td><td>L</td></tr>
+<tr><td>77</td><td><code>4D</code></td><td>M</td></tr>
+<tr><td>78</td><td><code>4E</code></td><td>N</td></tr>
+<tr><td>79</td><td><code>4F</code></td><td>O</td></tr>
+<tr><td>80</td><td><code>50</code></td><td>P</td></tr>
+<tr><td>81</td><td><code>51</code></td><td>Q</td></tr>
+<tr><td>82</td><td><code>52</code></td><td>R</td></tr>
+<tr><td>83</td><td><code>53</code></td><td>S</td></tr>
+<tr><td>84</td><td><code>54</code></td><td>T</td></tr>
+<tr><td>85</td><td><code>55</code></td><td>U</td></tr>
+<tr><td>86</td><td><code>56</code></td><td>V</td></tr>
+<tr><td>87</td><td><code>57</code></td><td>W</td></tr>
+<tr><td>88</td><td><code>58</code></td><td>X</td></tr>
+<tr><td>89</td><td><code>59</code></td><td>Y</td></tr>
+<tr><td>90</td><td><code>5A</code></td><td>Z</td></tr>
+<tr><td>91</td><td><code>5B</code></td><td>[</td></tr>
+<tr><td>92</td><td><code>5C</code></td><td>\</td></tr>
+<tr><td>93</td><td><code>5D</code></td><td>]</td></tr>
+<tr><td>94</td><td><code>5E</code></td><td>^</td></tr>
+<tr><td>95</td><td><code>5F</code></td><td>_</td></tr>
+</tbody></table></div><div class="tablewrap"><table><thead><tr><th scope="col">Dec</th><th scope="col">Hex</th><th scope="col">Char</th></tr></thead><tbody>
+<tr><td>96</td><td><code>60</code></td><td>`</td></tr>
+<tr><td>97</td><td><code>61</code></td><td>a</td></tr>
+<tr><td>98</td><td><code>62</code></td><td>b</td></tr>
+<tr><td>99</td><td><code>63</code></td><td>c</td></tr>
+<tr><td>100</td><td><code>64</code></td><td>d</td></tr>
+<tr><td>101</td><td><code>65</code></td><td>e</td></tr>
+<tr><td>102</td><td><code>66</code></td><td>f</td></tr>
+<tr><td>103</td><td><code>67</code></td><td>g</td></tr>
+<tr><td>104</td><td><code>68</code></td><td>h</td></tr>
+<tr><td>105</td><td><code>69</code></td><td>i</td></tr>
+<tr><td>106</td><td><code>6A</code></td><td>j</td></tr>
+<tr><td>107</td><td><code>6B</code></td><td>k</td></tr>
+<tr><td>108</td><td><code>6C</code></td><td>l</td></tr>
+<tr><td>109</td><td><code>6D</code></td><td>m</td></tr>
+<tr><td>110</td><td><code>6E</code></td><td>n</td></tr>
+<tr><td>111</td><td><code>6F</code></td><td>o</td></tr>
+<tr><td>112</td><td><code>70</code></td><td>p</td></tr>
+<tr><td>113</td><td><code>71</code></td><td>q</td></tr>
+<tr><td>114</td><td><code>72</code></td><td>r</td></tr>
+<tr><td>115</td><td><code>73</code></td><td>s</td></tr>
+<tr><td>116</td><td><code>74</code></td><td>t</td></tr>
+<tr><td>117</td><td><code>75</code></td><td>u</td></tr>
+<tr><td>118</td><td><code>76</code></td><td>v</td></tr>
+<tr><td>119</td><td><code>77</code></td><td>w</td></tr>
+<tr><td>120</td><td><code>78</code></td><td>x</td></tr>
+<tr><td>121</td><td><code>79</code></td><td>y</td></tr>
+<tr><td>122</td><td><code>7A</code></td><td>z</td></tr>
+<tr><td>123</td><td><code>7B</code></td><td>{</td></tr>
+<tr><td>124</td><td><code>7C</code></td><td>|</td></tr>
+<tr><td>125</td><td><code>7D</code></td><td>}</td></tr>
+<tr><td>126</td><td><code>7E</code></td><td>~</td></tr>
+<tr><td>127</td><td><code>7F</code></td><td>DEL</td></tr>
+</tbody></table></div></div>
+<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
+</div></main>
+<footer><div class="wrap">
+<p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
+<p>Not affiliated with Arm, Espressif, Nordic Semiconductor, Quectel, the Modbus Organization, the SunSpec Alliance, or the Zephyr, Mbed TLS and MCUboot projects.</p>
+</div></footer>
+</body>
+</html>

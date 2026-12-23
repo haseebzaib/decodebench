@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Modbus decoder: RTU, TCP and ASCII frames, exceptions, SunSpec</title>
+<meta name="description" content="Paste Modbus RTU, TCP or ASCII frames and see what they mean. Explains exceptions, wrong CRCs, missing answers, 32-bit byte orders and SunSpec models.">
+<meta property="og:title" content="Modbus decoder: RTU, TCP and ASCII frames, exceptions, SunSpec">
+<meta property="og:description" content="Paste Modbus RTU, TCP or ASCII frames and see what they mean. Explains exceptions, wrong CRCs, missing answers, 32-bit byte orders and SunSpec models.">
+<meta property="og:type" content="website">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/site.css">
+<script type="module" src="../js/page-modbus.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 58 14" aria-hidden="true"><rect x="0.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="7.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="14.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="21.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="30.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="37.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="44.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="51.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/></svg>DecodeBench</a>
+<nav aria-label="Main"><a href="../hardfault-decoder/">HardFault</a> <a href="../at-command-decoder/">Modem log</a> <a href="../modbus-decoder/" aria-current="page">Modbus</a> <a href="../uart-decoder/">UART</a> <a href="../tls-error-decoder/">TLS errors</a> <a href="../certificate-checker/">Certificate</a> <a href="../mcuboot-image-checker/">MCUboot</a> <a href="../about/">About</a></nav>
+</div></header>
+<main id="main"><div class="wrap">
+<h1>Modbus and SunSpec decoder</h1>
+<p class="lead">Find out why a device does not answer, and what its registers say.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Modbus frames or registers</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="TX: 01 03 00 6B 00 03 74 17&#10;RX: 01 83 02 C0 F1"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="exception">exception</button>  <button type="button" data-sample="sunspec">SunSpec inverter</button>  <button type="button" data-sample="crc">wrong CRC</button> </div>
+    <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>A Modbus frame is a short row of bytes: who is asked, what to do, which registers, and a checksum. This page takes the bytes apart, matches every request with its answer, and tells you what went wrong.</p>
+<div class="pair"><p>You paste</p><pre>01 83 02 C0 F1</pre><p>You get</p><strong>Exception 2: Illegal data address</strong></div>
+<p>For solar inverters, meters and batteries that use SunSpec, it finds the models and shows each value with its name, unit and scale.</p>
+<h3>How to use it</h3>
+<ol><li>Copy the bytes as hex from your terminal, log or logic analyser. Time stamps and words such as TX and RX can stay in.</li><li>Paste both the request and the answer. Then the registers get their addresses.</li><li>Read the summary at the top, then the values below it.</li></ol>
+<p>It also reads the output of <code>mbpoll</code> and plain lists of registers.</p>
+<p><button type="button" data-sample="exception" data-name="exception">Show me an example</button></p>
+</div></div></div>
+</div>
+
+<h2 id="exceptions">Exception codes</h2>
+<p>When a device cannot do what was asked, it answers with the function code plus 0x80, and one of these codes.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Meaning</th><th scope="col">What to check</th></tr></thead><tbody>
+<tr><td>1</td><td>Illegal function</td><td>The device does not support this function code, or not in its current state.</td><td>Try the other read function: many devices offer their values only as input registers (04) or only as holding registers (03). For a write, check that the device allows this kind of write: 06 and 16 are not both supported everywhere.</td></tr>
+<tr><td>2</td><td>Illegal data address</td><td>At least one requested register does not exist in the device.</td><td>Check the off-by-one: register 40001 in a manual is address 0 in the frame. Read fewer registers. If the block runs past the last register, the whole request is refused. Check that the unit ID is the one that owns this register.</td></tr>
+<tr><td>3</td><td>Illegal data value</td><td>The device refused a value in the request, often the number of registers.</td><td>Lower the number of registers. The standard allows 125 for a read, and many devices allow less. If you read 32-bit values, start on the first register of a value and read an even number.</td></tr>
+<tr><td>4</td><td>Server device failure</td><td>The device failed while it carried out the request.</td><td>Look at the device itself: a fault, a sensor that does not answer, or a value that cannot be written now.</td></tr>
+<tr><td>5</td><td>Acknowledge</td><td>The device accepted the request but needs a long time. This is not a failure.</td><td>Wait, then ask again. Do not send the same command again immediately.</td></tr>
+<tr><td>6</td><td>Server device busy</td><td>The device is working on a long command.</td><td>Send the request again later.</td></tr>
+<tr><td>8</td><td>Memory parity error</td><td>The device found an error in its extended memory.</td><td>Try again. If it stays, the device may need service.</td></tr>
+<tr><td>10</td><td>Gateway path unavailable</td><td>The gateway could not open a path to the device. It is usually set up wrongly or overloaded.</td><td>Check the port settings and the routing of unit IDs in the gateway.</td></tr>
+<tr><td>11</td><td>Gateway target device failed to respond</td><td>The gateway is working, but the device behind it did not answer.</td><td>Check that the unit ID exists on the serial side. Check baud rate, parity, wiring and power of the device behind the gateway.</td></tr>
+</tbody></table></div>
+
+<h2 id="order">32-bit values and byte order</h2>
+<p>A Modbus register has 16 bits. The standard does not say how to store a 32-bit number or a float in two registers, so manufacturers do it in four ways. The number 230.4 as a float looks like this:</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Order</th><th scope="col">Registers</th><th scope="col">Other names</th></tr></thead><tbody>
+<tr><td><code>A B C D</code></td><td><code>4366 6666</code></td><td>big-endian, SunSpec</td></tr><tr><td><code>C D A B</code></td><td><code>6666 4366</code></td><td>word swap</td></tr><tr><td><code>B A D C</code></td><td><code>6643 6666</code></td><td>byte swap</td></tr><tr><td><code>D C B A</code></td><td><code>6666 6643</code></td><td>little-endian</td></tr></tbody></table></div>
+<p>The decoder shows all four. The row with a sensible value is the right one.</p>
+
+<h2 id="address">Why the address is often off by one</h2>
+<p>Manuals often count from 1 and put the register type in front, so the first holding register is 40001. In the frame, the same register has address 0. If a device answers with exception 2, try one address lower.</p>
+
+<h2 id="crc">The CRC</h2>
+<p>RTU frames end with a CRC-16. Start with 0xFFFF, use the polynomial 0xA001, and include every byte before the CRC. The low byte is sent first. A device that receives a wrong CRC does not answer at all, so a wrong CRC looks like a missing device.</p>
+
+<h2 id="functions">Functions</h2>
+<div class="tablewrap"><table><thead><tr><th scope="col">Code</th><th scope="col">Hex</th><th scope="col">Name</th></tr></thead><tbody>
+<tr><td>1</td><td><code>01</code></td><td>Read Coils</td></tr>
+<tr><td>2</td><td><code>02</code></td><td>Read Discrete Inputs</td></tr>
+<tr><td>3</td><td><code>03</code></td><td>Read Holding Registers</td></tr>
+<tr><td>4</td><td><code>04</code></td><td>Read Input Registers</td></tr>
+<tr><td>5</td><td><code>05</code></td><td>Write Single Coil</td></tr>
+<tr><td>6</td><td><code>06</code></td><td>Write Single Register</td></tr>
+<tr><td>7</td><td><code>07</code></td><td>Read Exception Status</td></tr>
+<tr><td>8</td><td><code>08</code></td><td>Diagnostics</td></tr>
+<tr><td>11</td><td><code>0B</code></td><td>Get Comm Event Counter</td></tr>
+<tr><td>12</td><td><code>0C</code></td><td>Get Comm Event Log</td></tr>
+<tr><td>15</td><td><code>0F</code></td><td>Write Multiple Coils</td></tr>
+<tr><td>16</td><td><code>10</code></td><td>Write Multiple Registers</td></tr>
+<tr><td>17</td><td><code>11</code></td><td>Report Server ID</td></tr>
+<tr><td>20</td><td><code>14</code></td><td>Read File Record</td></tr>
+<tr><td>21</td><td><code>15</code></td><td>Write File Record</td></tr>
+<tr><td>22</td><td><code>16</code></td><td>Mask Write Register</td></tr>
+<tr><td>23</td><td><code>17</code></td><td>Read/Write Multiple Registers</td></tr>
+<tr><td>24</td><td><code>18</code></td><td>Read FIFO Queue</td></tr>
+<tr><td>43</td><td><code>2B</code></td><td>Read Device Identification</td></tr>
+</tbody></table></div>
+
+<h2 id="sunspec">SunSpec</h2>
+<p>SunSpec gives solar inverters, meters and batteries a common register layout. The block starts with the text <code>SunS</code> (5375 6E53) at address 40000, 50000 or 0. After it come the models, each with its number and length, and at the end the number 0xFFFF. This page knows all 112 models that the SunSpec Alliance publishes. Models from 64000 up belong to manufacturers and are listed without their content.</p>
+<p class="small">The model definitions come from <a href="https://github.com/sunspec/models">github.com/sunspec/models</a>, Apache License 2.0.</p>
+<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
+</div></main>
+<footer><div class="wrap">
+<p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
+<p>Not affiliated with Arm, Espressif, Nordic Semiconductor, Quectel, the Modbus Organization, the SunSpec Alliance, or the Zephyr, Mbed TLS and MCUboot projects.</p>
+</div></footer>
+</body>
+</html>

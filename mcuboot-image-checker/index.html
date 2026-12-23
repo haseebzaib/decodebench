@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>MCUboot image checker: header, hash, signature and version</title>
+<meta name="description" content="Load a signed firmware file and check it: version, hash, signature, key and swap state. The file stays in your browser.">
+<meta property="og:title" content="MCUboot image checker: header, hash, signature and version">
+<meta property="og:description" content="Load a signed firmware file and check it: version, hash, signature, key and swap state. The file stays in your browser.">
+<meta property="og:type" content="website">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/site.css">
+<script type="module" src="../js/page-mcuboot.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 58 14" aria-hidden="true"><rect x="0.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="7.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="14.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="21.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="30.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="37.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="44.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="51.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/></svg>DecodeBench</a>
+<nav aria-label="Main"><a href="../hardfault-decoder/">HardFault</a> <a href="../at-command-decoder/">Modem log</a> <a href="../modbus-decoder/">Modbus</a> <a href="../uart-decoder/">UART</a> <a href="../tls-error-decoder/">TLS errors</a> <a href="../certificate-checker/">Certificate</a> <a href="../mcuboot-image-checker/" aria-current="page">MCUboot</a> <a href="../about/">About</a></nav>
+</div></header>
+<main id="main"><div class="wrap">
+<h1>MCUboot image checker</h1>
+<p class="lead">Check a signed firmware file before you flash it or send it out as an update.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Signed .bin or .hex file</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Load a file or drop it here"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
+    <div class="opts wide"><label for="key">Your public key (optional)<textarea id="key" class="short" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PUBLIC KEY-----"></textarea></label></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="example">signed with the example key</button>  <button type="button" data-sample="damaged">damaged file</button>  <button type="button" data-sample="update">image with extra records</button> </div>
+    <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>MCUboot starts only firmware that carries a valid header, hash and signature. This page reads the signed file and checks the same things, so you see why a device refuses an update.</p>
+<div class="pair"><p>You load</p><pre>zephyr.signed.bin</pre><p>You get</p><strong>Signed with a public example key</strong></div>
+<h3>How to use it</h3>
+<ol><li>Load the signed file from your build: <code>.bin</code>, <code>.hex</code>, or a dump of a flash slot.</li><li>To check the signature, paste your public key. Create it with <code>imgtool getpub -k key.pem -e pem</code>.</li><li>Read the result, then the header and all records below it.</li></ol>
+<p>The firmware is not uploaded. Never paste a private key into a website, this one included.</p>
+<p><button type="button" data-sample="example" data-name="signed with the example key">Show me an example</button></p>
+</div></div></div>
+</div>
+
+<h2 id="example-key">The example key problem</h2>
+<p>MCUboot comes with keys for testing, for example <code>root-rsa-2048.pem</code> and <code>root-ec-p256.pem</code>. Their private parts are in the public repository. A product that still uses one accepts firmware from anyone. This page compares every image with all 7 example keys and warns you.</p>
+
+<h2 id="layout">What is in a signed image</h2>
+<div class="tablewrap"><table><thead><tr><th scope="col">Part</th><th scope="col">Content</th></tr></thead><tbody>
+<tr><td>Header</td><td>32 bytes: magic number <code>0x96F3B83D</code>, sizes, flags and version. Filled up to the start of the vector table</td></tr>
+<tr><td>Firmware</td><td>Your program, starting with its vector table</td></tr>
+<tr><td>Protected records</td><td>Optional. Covered by the hash, for example the security counter</td></tr>
+<tr><td>Records</td><td>Hash, hash of the public key, and signature</td></tr>
+<tr><td>Slot trailer</td><td>At the end of the flash slot, not of the file. It says whether to test or keep the image</td></tr></tbody></table></div>
+
+<h2 id="refused">Why MCUboot refuses an image</h2>
+<ul>
+  <li><strong>"Image in the primary slot is not valid".</strong> The hash or signature is wrong. Often the bootloader has another key than the one that signed the application.</li>
+  <li><strong>The update is ignored after a reset.</strong> The slot trailer is missing. Mark the image for a test start, for example with <code>boot_request_upgrade()</code>.</li>
+  <li><strong>The old firmware comes back.</strong> The new one did not confirm itself. Call <code>boot_write_img_confirmed()</code> after a successful start.</li>
+  <li><strong>The file was cut.</strong> The records are at the end, so a transfer that stops early loses the signature.</li>
+</ul>
+
+<h2 id="tlv">Record types</h2>
+<div class="tablewrap"><table><thead><tr><th scope="col">Type</th><th scope="col">Name</th><th scope="col">Content</th></tr></thead><tbody>
+<tr><td><code>0x01</code></td><td><code>KEYHASH</code></td><td>Hash of the public key</td></tr>
+<tr><td><code>0x02</code></td><td><code>PUBKEY</code></td><td>Public key</td></tr>
+<tr><td><code>0x10</code></td><td><code>SHA256</code></td><td>SHA-256 of the image</td></tr>
+<tr><td><code>0x11</code></td><td><code>SHA384</code></td><td>SHA-384 of the image</td></tr>
+<tr><td><code>0x12</code></td><td><code>SHA512</code></td><td>SHA-512 of the image</td></tr>
+<tr><td><code>0x20</code></td><td><code>RSA2048_PSS</code></td><td>RSA-2048 signature</td></tr>
+<tr><td><code>0x21</code></td><td><code>ECDSA224</code></td><td>ECDSA P-224 signature, no longer supported</td></tr>
+<tr><td><code>0x22</code></td><td><code>ECDSA_SIG</code></td><td>ECDSA signature</td></tr>
+<tr><td><code>0x23</code></td><td><code>RSA3072_PSS</code></td><td>RSA-3072 signature</td></tr>
+<tr><td><code>0x24</code></td><td><code>ED25519</code></td><td>Ed25519 signature</td></tr>
+<tr><td><code>0x25</code></td><td><code>SIG_PURE</code></td><td>The signature covers the image itself, not its hash</td></tr>
+<tr><td><code>0x30</code></td><td><code>ENC_RSA2048</code></td><td>Encryption key, locked with RSA-2048</td></tr>
+<tr><td><code>0x31</code></td><td><code>ENC_KW</code></td><td>Encryption key, locked with AES key wrap</td></tr>
+<tr><td><code>0x32</code></td><td><code>ENC_EC256</code></td><td>Encryption key, locked with ECIES P-256</td></tr>
+<tr><td><code>0x33</code></td><td><code>ENC_X25519</code></td><td>Encryption key, locked with ECIES X25519</td></tr>
+<tr><td><code>0x34</code></td><td><code>ENC_X25519_SHA512</code></td><td>Encryption key, locked with ECIES X25519 and SHA-512</td></tr>
+<tr><td><code>0x40</code></td><td><code>DEPENDENCY</code></td><td>Needs another image</td></tr>
+<tr><td><code>0x50</code></td><td><code>SEC_CNT</code></td><td>Security counter</td></tr>
+<tr><td><code>0x60</code></td><td><code>BOOT_RECORD</code></td><td>Record for measured boot</td></tr>
+<tr><td><code>0x70</code></td><td><code>DECOMP_SIZE</code></td><td>Size after decompression</td></tr>
+<tr><td><code>0x71</code></td><td><code>DECOMP_SHA</code></td><td>Hash after decompression</td></tr>
+<tr><td><code>0x72</code></td><td><code>DECOMP_SIGNATURE</code></td><td>Signature of the decompressed image</td></tr>
+<tr><td><code>0x73</code></td><td><code>COMP_DEC_SIZE</code></td><td>Size of the compressed image after decryption</td></tr>
+<tr><td><code>0x74</code></td><td><code>UUID_VID</code></td><td>Vendor ID</td></tr>
+<tr><td><code>0x75</code></td><td><code>UUID_CID</code></td><td>Device class ID</td></tr>
+</tbody></table></div>
+<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
+</div></main>
+<footer><div class="wrap">
+<p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
+<p>Not affiliated with Arm, Espressif, Nordic Semiconductor, Quectel, the Modbus Organization, the SunSpec Alliance, or the Zephyr, Mbed TLS and MCUboot projects.</p>
+</div></footer>
+</body>
+</html>

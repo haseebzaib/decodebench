@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>TLS error decoder: mbedTLS -0x2700, -0x7780 and ESP-TLS codes</title>
+<meta name="description" content="Paste an mbedTLS, ESP-TLS or OpenSSL error from your device log. See what it means, the usual cause, and what to check.">
+<meta property="og:title" content="TLS error decoder: mbedTLS -0x2700, -0x7780 and ESP-TLS codes">
+<meta property="og:description" content="Paste an mbedTLS, ESP-TLS or OpenSSL error from your device log. See what it means, the usual cause, and what to check.">
+<meta property="og:type" content="website">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/site.css">
+<script type="module" src="../js/page-tls.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 58 14" aria-hidden="true"><rect x="0.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="7.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="14.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="21.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="30.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="37.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="44.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="51.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/></svg>DecodeBench</a>
+<nav aria-label="Main"><a href="../hardfault-decoder/">HardFault</a> <a href="../at-command-decoder/">Modem log</a> <a href="../modbus-decoder/">Modbus</a> <a href="../uart-decoder/">UART</a> <a href="../tls-error-decoder/" aria-current="page">TLS errors</a> <a href="../certificate-checker/">Certificate</a> <a href="../mcuboot-image-checker/">MCUboot</a> <a href="../about/">About</a></nav>
+</div></header>
+<main id="main"><div class="wrap">
+<h1>TLS error decoder</h1>
+<p class="lead">Find out what a code such as -0x2700 means, and why the secure connection failed.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Error code or log</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="mbedtls_ssl_handshake returned -0x2700"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="untrusted">certificate not trusted</button>  <button type="button" data-sample="alert">alert from the server</button>  <button type="button" data-sample="memory">out of memory</button> </div>
+    <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>When TLS fails, a small device often prints only a number. This page looks it up in the source code of Mbed TLS, ESP-IDF and OpenSSL, and explains the usual cause and what to check.</p>
+<div class="pair"><p>You paste</p><pre>mbedtls_ssl_handshake returned -0x4290</pre><p>You get</p><strong>The device ran out of memory</strong></div>
+<h3>How to use it</h3>
+<ol><li>Paste the code, or better all log lines around the failed connection.</li><li>Read the reason at the top. If several lines have a code, the most exact one comes first.</li><li>Check the points below it one by one.</li></ol>
+<p>Codes work as <code>-0x2700</code>, <code>0x2700</code>, <code>-9984</code> or by name.</p>
+<p><button type="button" data-sample="untrusted" data-name="certificate not trusted">Show me an example</button></p>
+</div></div></div>
+</div>
+
+<h2 id="two-parts">Codes with two parts</h2>
+<p>Mbed TLS often adds two codes. The high part says what failed, and the low part says why. For example, <code>-0x4290</code> is <code>0x4280</code>, "the RSA public key operation failed", plus <code>0x0010</code>, "memory allocation failed". So the real problem is memory, not RSA.</p>
+
+<h2 id="flags">Certificate verification flags</h2>
+<p>After <code>-0x2700</code>, call <code>mbedtls_ssl_get_verify_result()</code>. It returns one or more of these flags added together.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Flag</th><th scope="col">Name</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td><code>0x0001</code></td><td><code>BADCERT_EXPIRED</code></td><td>The certificate validity has expired</td></tr>
+<tr><td><code>0x0002</code></td><td><code>BADCERT_REVOKED</code></td><td>The certificate has been revoked (is on a CRL)</td></tr>
+<tr><td><code>0x0004</code></td><td><code>BADCERT_CN_MISMATCH</code></td><td>The certificate Common Name (CN) does not match with the expected CN</td></tr>
+<tr><td><code>0x0008</code></td><td><code>BADCERT_NOT_TRUSTED</code></td><td>The certificate is not correctly signed by the trusted CA</td></tr>
+<tr><td><code>0x0010</code></td><td><code>BADCRL_NOT_TRUSTED</code></td><td>The CRL is not correctly signed by the trusted CA</td></tr>
+<tr><td><code>0x0020</code></td><td><code>BADCRL_EXPIRED</code></td><td>The CRL is expired</td></tr>
+<tr><td><code>0x0040</code></td><td><code>BADCERT_MISSING</code></td><td>Certificate was missing</td></tr>
+<tr><td><code>0x0080</code></td><td><code>BADCERT_SKIP_VERIFY</code></td><td>Certificate verification was skipped</td></tr>
+<tr><td><code>0x0100</code></td><td><code>BADCERT_OTHER</code></td><td>Other reason (can be used by verify callback)</td></tr>
+<tr><td><code>0x0200</code></td><td><code>BADCERT_FUTURE</code></td><td>The certificate validity starts in the future</td></tr>
+<tr><td><code>0x0400</code></td><td><code>BADCRL_FUTURE</code></td><td>The CRL is from the future</td></tr>
+<tr><td><code>0x0800</code></td><td><code>BADCERT_KEY_USAGE</code></td><td>Usage does not match the keyUsage extension</td></tr>
+<tr><td><code>0x1000</code></td><td><code>BADCERT_EXT_KEY_USAGE</code></td><td>Usage does not match the extendedKeyUsage extension</td></tr>
+<tr><td><code>0x2000</code></td><td><code>BADCERT_NS_CERT_TYPE</code></td><td>Usage does not match the nsCertType extension</td></tr>
+<tr><td><code>0x4000</code></td><td><code>BADCERT_BAD_MD</code></td><td>The certificate is signed with an unacceptable hash</td></tr>
+<tr><td><code>0x8000</code></td><td><code>BADCERT_BAD_PK</code></td><td>The certificate is signed with an unacceptable PK alg (eg RSA vs ECDSA)</td></tr>
+<tr><td><code>0x10000</code></td><td><code>BADCERT_BAD_KEY</code></td><td>The certificate is signed with an unacceptable key (eg bad curve, RSA too short)</td></tr>
+<tr><td><code>0x20000</code></td><td><code>BADCRL_BAD_MD</code></td><td>The CRL is signed with an unacceptable hash</td></tr>
+<tr><td><code>0x40000</code></td><td><code>BADCRL_BAD_PK</code></td><td>The CRL is signed with an unacceptable PK alg (eg RSA vs ECDSA)</td></tr>
+<tr><td><code>0x80000</code></td><td><code>BADCRL_BAD_KEY</code></td><td>The CRL is signed with an unacceptable key (eg bad curve, RSA too short)</td></tr>
+</tbody></table></div>
+
+<h2 id="alerts">TLS alerts</h2>
+<p>An alert is the reason that one side sends before it closes the connection. After <code>-0x7780</code>, the alert number is in the debug log of Mbed TLS, or in the log of the server.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Alert</th><th scope="col">Name</th><th scope="col">Usual meaning on a device</th></tr></thead><tbody>
+<tr><td>0</td><td>close_notify</td><td>The other side closed the connection normally</td></tr>
+<tr><td>10</td><td>unexpected_message</td><td></td></tr>
+<tr><td>20</td><td>bad_record_mac</td><td>The other side could not verify a message</td></tr>
+<tr><td>21</td><td>decryption_failed</td><td></td></tr>
+<tr><td>22</td><td>record_overflow</td><td></td></tr>
+<tr><td>30</td><td>decompression_failure</td><td></td></tr>
+<tr><td>40</td><td>handshake_failure</td><td>The server refuses the handshake</td></tr>
+<tr><td>41</td><td>no_cert</td><td></td></tr>
+<tr><td>42</td><td>bad_cert</td><td>The server cannot use the client certificate</td></tr>
+<tr><td>43</td><td>unsupported_cert</td><td>The server does not support this kind of certificate</td></tr>
+<tr><td>44</td><td>cert_revoked</td><td>The client certificate has been revoked</td></tr>
+<tr><td>45</td><td>cert_expired</td><td>The client certificate has expired</td></tr>
+<tr><td>46</td><td>cert_unknown</td><td>The server rejects the client certificate</td></tr>
+<tr><td>47</td><td>illegal_parameter</td><td>A value in the handshake is not allowed</td></tr>
+<tr><td>48</td><td>unknown_ca</td><td>The server does not know your CA</td></tr>
+<tr><td>49</td><td>access_denied</td><td>The server denies access</td></tr>
+<tr><td>50</td><td>decode_error</td><td>A message could not be read</td></tr>
+<tr><td>51</td><td>decrypt_error</td><td>A signature or key exchange was wrong</td></tr>
+<tr><td>60</td><td>export_restriction</td><td></td></tr>
+<tr><td>70</td><td>protocol_version</td><td>The server does not support this TLS version</td></tr>
+<tr><td>71</td><td>insufficient_security</td><td>The offered security is too weak</td></tr>
+<tr><td>80</td><td>internal_error</td><td>The server has an internal problem</td></tr>
+<tr><td>86</td><td>inapropriate_fallback</td><td></td></tr>
+<tr><td>90</td><td>user_canceled</td><td></td></tr>
+<tr><td>100</td><td>no_renegotiation</td><td></td></tr>
+<tr><td>109</td><td>missing_extension</td><td></td></tr>
+<tr><td>110</td><td>unsupported_ext</td><td></td></tr>
+<tr><td>112</td><td>unrecognized_name</td><td>The server does not know this name</td></tr>
+<tr><td>115</td><td>unknown_psk_identity</td><td>The PSK identity is not known</td></tr>
+<tr><td>116</td><td>cert_required</td><td>The server requires a client certificate</td></tr>
+<tr><td>120</td><td>no_application_protocol</td><td>No common application protocol</td></tr>
+</tbody></table></div>
+
+<h2 id="codes">Mbed TLS error codes</h2>
+<p>From the source code of version 2.28 and 3.6. If the meaning changed, the version is given. The numbers are negative in your log.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Text in the source code</th></tr></thead><tbody>
+<tr><td><code>-0x7F80</code></td><td><code>SSL_HW_ACCEL_FAILED</code></td><td>Hardware acceleration function returned with error</td></tr>
+<tr><td><code>-0x7F00</code></td><td><code>SSL_ALLOC_FAILED</code></td><td>Memory allocation failed</td></tr>
+<tr><td><code>-0x7E80</code></td><td><code>SSL_BAD_HS_FINISHED</code></td><td>Processing of the Finished handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7E80</code></td><td><code>SSL_CACHE_ENTRY_NOT_FOUND</code></td><td>Cache entry not found (version 3.6)</td></tr>
+<tr><td><code>-0x7E00</code></td><td><code>SSL_BAD_HS_CHANGE_CIPHER_SPEC</code></td><td>Processing of the ChangeCipherSpec handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7D80</code></td><td><code>SSL_BAD_HS_CERTIFICATE_VERIFY</code></td><td>Processing of the CertificateVerify handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7D00</code></td><td><code>SSL_BAD_HS_CLIENT_KEY_EXCHANGE_CS</code></td><td>Processing of the ClientKeyExchange handshake message failed in DHM / ECDH Calculate Secret (version 2.28)</td></tr>
+<tr><td><code>-0x7C80</code></td><td><code>SSL_BAD_HS_CLIENT_KEY_EXCHANGE_RP</code></td><td>Processing of the ClientKeyExchange handshake message failed in DHM / ECDH Read Public (version 2.28)</td></tr>
+<tr><td><code>-0x7C80</code></td><td><code>SSL_CANNOT_WRITE_EARLY_DATA</code></td><td>Not possible to write early data (version 3.6)</td></tr>
+<tr><td><code>-0x7C00</code></td><td><code>SSL_BAD_HS_CLIENT_KEY_EXCHANGE</code></td><td>Processing of the ClientKeyExchange handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7C00</code></td><td><code>SSL_RECEIVED_EARLY_DATA</code></td><td>Early data has been received as part of an on-going handshake (version 3.6)</td></tr>
+<tr><td><code>-0x7B80</code></td><td><code>SSL_BAD_HS_SERVER_HELLO_DONE</code></td><td>Processing of the ServerHelloDone handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7B80</code></td><td><code>SSL_CANNOT_READ_EARLY_DATA</code></td><td>Not possible to read early data (version 3.6)</td></tr>
+<tr><td><code>-0x7B00</code></td><td><code>SSL_BAD_HS_SERVER_KEY_EXCHANGE</code></td><td>Processing of the ServerKeyExchange handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7B00</code></td><td><code>SSL_RECEIVED_NEW_SESSION_TICKET</code></td><td>A TLS 1.3 NewSessionTicket message has been received (version 3.6)</td></tr>
+<tr><td><code>-0x7A80</code></td><td><code>SSL_BAD_HS_CERTIFICATE_REQUEST</code></td><td>Processing of the CertificateRequest handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7A00</code></td><td><code>SSL_BAD_HS_CERTIFICATE</code></td><td>Processing of the Certificate handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7A00</code></td><td><code>SSL_BAD_CERTIFICATE</code></td><td>Processing of the Certificate handshake message failed (version 3.6)</td></tr>
+<tr><td><code>-0x7980</code></td><td><code>SSL_BAD_HS_SERVER_HELLO</code></td><td>Processing of the ServerHello handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7900</code></td><td><code>SSL_BAD_HS_CLIENT_HELLO</code></td><td>Processing of the ClientHello handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x7880</code></td><td><code>SSL_PEER_CLOSE_NOTIFY</code></td><td>The peer notified us that the connection is going to be closed</td></tr>
+<tr><td><code>-0x7800</code></td><td><code>SSL_PEER_VERIFY_FAILED</code></td><td>Verification of our peer failed (version 2.28)</td></tr>
+<tr><td><code>-0x7800</code></td><td><code>SSL_UNRECOGNIZED_NAME</code></td><td>No server could be identified matching the client's SNI (version 3.6)</td></tr>
+<tr><td><code>-0x7780</code></td><td><code>SSL_FATAL_ALERT_MESSAGE</code></td><td>A fatal alert message was received from our peer</td></tr>
+<tr><td><code>-0x7700</code></td><td><code>SSL_UNEXPECTED_MESSAGE</code></td><td>An unexpected message was received from our peer</td></tr>
+<tr><td><code>-0x7680</code></td><td><code>SSL_CA_CHAIN_REQUIRED</code></td><td>No CA Chain is set, but required to operate</td></tr>
+<tr><td><code>-0x7600</code></td><td><code>SSL_PRIVATE_KEY_REQUIRED</code></td><td>The own private key or pre-shared key is not set, but needed</td></tr>
+<tr><td><code>-0x7580</code></td><td><code>SSL_CERTIFICATE_REQUIRED</code></td><td>The own certificate is not set, but needed by the server (version 2.28)</td></tr>
+<tr><td><code>-0x7580</code></td><td><code>SSL_NO_APPLICATION_PROTOCOL</code></td><td>No ALPN protocols supported that the client advertises (version 3.6)</td></tr>
+<tr><td><code>-0x7500</code></td><td><code>SSL_CERTIFICATE_TOO_LARGE</code></td><td>Our own certificate(s) is/are too large to send in an SSL message (version 2.28)</td></tr>
+<tr><td><code>-0x7500</code></td><td><code>SSL_UNSUPPORTED_EXTENSION</code></td><td>Client received an extended server hello containing an unsupported extension (version 3.6)</td></tr>
+<tr><td><code>-0x7480</code></td><td><code>SSL_NO_CLIENT_CERTIFICATE</code></td><td>No client certification received from the client, but required by the authentication mode</td></tr>
+<tr><td><code>-0x7400</code></td><td><code>SSL_NO_RNG</code></td><td>No RNG was provided to the SSL module</td></tr>
+<tr><td><code>-0x7380</code></td><td><code>SSL_NO_CIPHER_CHOSEN</code></td><td>The server has no ciphersuites in common with the client (version 2.28)</td></tr>
+<tr><td><code>-0x7300</code></td><td><code>SSL_UNKNOWN_CIPHER</code></td><td>An unknown cipher was received (version 2.28)</td></tr>
+<tr><td><code>-0x7300</code></td><td><code>SSL_DECODE_ERROR</code></td><td>A message could not be parsed due to a syntactic error (version 3.6)</td></tr>
+<tr><td><code>-0x7280</code></td><td><code>SSL_CONN_EOF</code></td><td>The connection indicated an EOF</td></tr>
+<tr><td><code>-0x7200</code></td><td><code>SSL_INVALID_RECORD</code></td><td>An invalid SSL record was received</td></tr>
+<tr><td><code>-0x7180</code></td><td><code>SSL_INVALID_MAC</code></td><td>Verification of the message MAC failed</td></tr>
+<tr><td><code>-0x7100</code></td><td><code>SSL_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x7080</code></td><td><code>SSL_FEATURE_UNAVAILABLE</code></td><td>The requested feature is not available</td></tr>
+<tr><td><code>-0x7000</code></td><td><code>SSL_CRYPTO_IN_PROGRESS</code></td><td>A cryptographic operation is in progress. Try again later</td></tr>
+<tr><td><code>-0x6F80</code></td><td><code>SSL_HW_ACCEL_FALLTHROUGH</code></td><td>Hardware acceleration function skipped / left alone data</td></tr>
+<tr><td><code>-0x6F00</code></td><td><code>SSL_COMPRESSION_FAILED</code></td><td>Processing of the compression / decompression failed (version 2.28)</td></tr>
+<tr><td><code>-0x6E80</code></td><td><code>SSL_BAD_HS_PROTOCOL_VERSION</code></td><td>Handshake protocol not within min/max boundaries (version 2.28)</td></tr>
+<tr><td><code>-0x6E80</code></td><td><code>SSL_BAD_PROTOCOL_VERSION</code></td><td>Handshake protocol not within min/max boundaries (version 3.6)</td></tr>
+<tr><td><code>-0x6E00</code></td><td><code>SSL_BAD_HS_NEW_SESSION_TICKET</code></td><td>Processing of the NewSessionTicket handshake message failed (version 2.28)</td></tr>
+<tr><td><code>-0x6E00</code></td><td><code>SSL_HANDSHAKE_FAILURE</code></td><td>The handshake negotiation failed (version 3.6)</td></tr>
+<tr><td><code>-0x6D80</code></td><td><code>SSL_SESSION_TICKET_EXPIRED</code></td><td>Session ticket has expired</td></tr>
+<tr><td><code>-0x6D00</code></td><td><code>SSL_PK_TYPE_MISMATCH</code></td><td>Public key type mismatch (eg, asked for RSA key exchange and presented EC key)</td></tr>
+<tr><td><code>-0x6C80</code></td><td><code>SSL_UNKNOWN_IDENTITY</code></td><td>Unknown identity received (eg, PSK identity)</td></tr>
+<tr><td><code>-0x6C00</code></td><td><code>SSL_INTERNAL_ERROR</code></td><td>Internal error (eg, unexpected failure in lower-level module)</td></tr>
+<tr><td><code>-0x6B80</code></td><td><code>SSL_COUNTER_WRAPPING</code></td><td>A counter would wrap (eg, too many messages exchanged)</td></tr>
+<tr><td><code>-0x6B00</code></td><td><code>SSL_WAITING_SERVER_HELLO_RENEGO</code></td><td>Unexpected message at ServerHello in renegotiation</td></tr>
+<tr><td><code>-0x6A80</code></td><td><code>SSL_HELLO_VERIFY_REQUIRED</code></td><td>DTLS client must retry for hello verification</td></tr>
+<tr><td><code>-0x6A00</code></td><td><code>SSL_BUFFER_TOO_SMALL</code></td><td>A buffer is too small to receive or write a message</td></tr>
+<tr><td><code>-0x6980</code></td><td><code>SSL_NO_USABLE_CIPHERSUITE</code></td><td>None of the common ciphersuites is usable (eg, no suitable certificate, see debug messages) (version 2.28)</td></tr>
+<tr><td><code>-0x6900</code></td><td><code>SSL_WANT_READ</code></td><td>No data of requested type currently available on underlying transport</td></tr>
+<tr><td><code>-0x6880</code></td><td><code>SSL_WANT_WRITE</code></td><td>Connection requires a write call</td></tr>
+<tr><td><code>-0x6800</code></td><td><code>SSL_TIMEOUT</code></td><td>The operation timed out</td></tr>
+<tr><td><code>-0x6780</code></td><td><code>SSL_CLIENT_RECONNECT</code></td><td>The client initiated a reconnect from the same port</td></tr>
+<tr><td><code>-0x6700</code></td><td><code>SSL_UNEXPECTED_RECORD</code></td><td>Record header looks valid but is not expected</td></tr>
+<tr><td><code>-0x6680</code></td><td><code>SSL_NON_FATAL</code></td><td>The alert message received indicates a non-fatal error</td></tr>
+<tr><td><code>-0x6600</code></td><td><code>SSL_INVALID_VERIFY_HASH</code></td><td>Couldn't set the hash for verifying CertificateVerify (version 2.28)</td></tr>
+<tr><td><code>-0x6600</code></td><td><code>SSL_ILLEGAL_PARAMETER</code></td><td>A field in a message was incorrect or inconsistent with other fields (version 3.6)</td></tr>
+<tr><td><code>-0x6580</code></td><td><code>SSL_CONTINUE_PROCESSING</code></td><td>Internal-only message signaling that further message-processing should be done</td></tr>
+<tr><td><code>-0x6500</code></td><td><code>SSL_ASYNC_IN_PROGRESS</code></td><td>The asynchronous operation is not completed yet</td></tr>
+<tr><td><code>-0x6480</code></td><td><code>SSL_EARLY_MESSAGE</code></td><td>Internal-only message signaling that a message arrived early</td></tr>
+<tr><td><code>-0x6400</code></td><td><code>CIPHER_HW_ACCEL_FAILED</code></td><td>Cipher hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x6380</code></td><td><code>CIPHER_INVALID_CONTEXT</code></td><td>The context is invalid. For example, because it was freed</td></tr>
+<tr><td><code>-0x6300</code></td><td><code>CIPHER_AUTH_FAILED</code></td><td>Authentication failed (for AEAD modes)</td></tr>
+<tr><td><code>-0x6280</code></td><td><code>CIPHER_FULL_BLOCK_EXPECTED</code></td><td>Decryption of block requires a full block</td></tr>
+<tr><td><code>-0x6200</code></td><td><code>CIPHER_INVALID_PADDING</code></td><td>Input data contains invalid padding and is rejected</td></tr>
+<tr><td><code>-0x6180</code></td><td><code>CIPHER_ALLOC_FAILED</code></td><td>Failed to allocate memory</td></tr>
+<tr><td><code>-0x6100</code></td><td><code>CIPHER_BAD_INPUT_DATA</code></td><td>Bad input parameters</td></tr>
+<tr><td><code>-0x6080</code></td><td><code>CIPHER_FEATURE_UNAVAILABLE</code></td><td>The selected feature is not available</td></tr>
+<tr><td><code>-0x6000</code></td><td><code>SSL_UNEXPECTED_CID</code></td><td>An encrypted DTLS-frame with an unexpected CID was received</td></tr>
+<tr><td><code>-0x5F80</code></td><td><code>HKDF_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x5F00</code></td><td><code>SSL_VERSION_MISMATCH</code></td><td>An operation failed due to an unexpected version or configuration</td></tr>
+<tr><td><code>-0x5E80</code></td><td><code>SSL_BAD_CONFIG</code></td><td>Invalid value in SSL config</td></tr>
+<tr><td><code>-0x5E00</code></td><td><code>SSL_CACHE_ENTRY_NOT_FOUND</code></td><td>Cache entry not found (version 2.28)</td></tr>
+<tr><td><code>-0x5D80</code></td><td><code>SSL_CERTIFICATE_VERIFICATION_WITHOUT_HOSTNAME</code></td><td>Attempt to verify a certificate without an expected hostname (version 3.6)</td></tr>
+<tr><td><code>-0x5880</code></td><td><code>PKCS7_CERT_DATE_INVALID</code></td><td>The PKCS #7 date issued/expired dates are invalid (version 3.6)</td></tr>
+<tr><td><code>-0x5800</code></td><td><code>PKCS7_VERIFY_FAIL</code></td><td>Verification Failed (version 3.6)</td></tr>
+<tr><td><code>-0x5780</code></td><td><code>PKCS7_ALLOC_FAILED</code></td><td>Allocation of memory failed (version 3.6)</td></tr>
+<tr><td><code>-0x5700</code></td><td><code>PKCS7_BAD_INPUT_DATA</code></td><td>Input invalid (version 3.6)</td></tr>
+<tr><td><code>-0x5680</code></td><td><code>PKCS7_INVALID_SIGNER_INFO</code></td><td>Error parsing the signer's info (version 3.6)</td></tr>
+<tr><td><code>-0x5600</code></td><td><code>PKCS7_INVALID_SIGNATURE</code></td><td>Error parsing the signature (version 3.6)</td></tr>
+<tr><td><code>-0x5580</code></td><td><code>PKCS7_INVALID_CERT</code></td><td>The certificate tag or value is invalid or cannot be parsed (version 3.6)</td></tr>
+<tr><td><code>-0x5500</code></td><td><code>PKCS7_INVALID_ALG</code></td><td>The algorithm tag or value is invalid or cannot be parsed (version 3.6)</td></tr>
+<tr><td><code>-0x5480</code></td><td><code>PKCS7_INVALID_CONTENT_INFO</code></td><td>The PKCS #7 content info is invalid or cannot be parsed (version 3.6)</td></tr>
+<tr><td><code>-0x5400</code></td><td><code>PKCS7_INVALID_VERSION</code></td><td>The PKCS #7 version element is invalid or cannot be parsed (version 3.6)</td></tr>
+<tr><td><code>-0x5380</code></td><td><code>PKCS7_FEATURE_UNAVAILABLE</code></td><td>Unavailable feature, e.g. anything other than signed data (version 3.6)</td></tr>
+<tr><td><code>-0x5300</code></td><td><code>PKCS7_INVALID_FORMAT</code></td><td>The format is invalid, e.g. different type expected (version 3.6)</td></tr>
+<tr><td><code>-0x5280</code></td><td><code>MD_HW_ACCEL_FAILED</code></td><td>MD hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x5200</code></td><td><code>MD_FILE_IO_ERROR</code></td><td>Opening or reading of file failed</td></tr>
+<tr><td><code>-0x5180</code></td><td><code>MD_ALLOC_FAILED</code></td><td>Failed to allocate memory</td></tr>
+<tr><td><code>-0x5100</code></td><td><code>MD_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x5080</code></td><td><code>MD_FEATURE_UNAVAILABLE</code></td><td>The selected feature is not available</td></tr>
+<tr><td><code>-0x4F80</code></td><td><code>ECP_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x4F00</code></td><td><code>ECP_BUFFER_TOO_SMALL</code></td><td>The buffer is too small to write to</td></tr>
+<tr><td><code>-0x4E80</code></td><td><code>ECP_FEATURE_UNAVAILABLE</code></td><td>The requested feature is not available, for example, the requested curve is not supported</td></tr>
+<tr><td><code>-0x4E00</code></td><td><code>ECP_VERIFY_FAILED</code></td><td>The signature is not valid</td></tr>
+<tr><td><code>-0x4D80</code></td><td><code>ECP_ALLOC_FAILED</code></td><td>Memory allocation failed</td></tr>
+<tr><td><code>-0x4D00</code></td><td><code>ECP_RANDOM_FAILED</code></td><td>Generation of random value, such as ephemeral key, failed</td></tr>
+<tr><td><code>-0x4C80</code></td><td><code>ECP_INVALID_KEY</code></td><td>Invalid private or public key</td></tr>
+<tr><td><code>-0x4C00</code></td><td><code>ECP_SIG_LEN_MISMATCH</code></td><td>The buffer contains a valid signature followed by more data</td></tr>
+<tr><td><code>-0x4B80</code></td><td><code>ECP_HW_ACCEL_FAILED</code></td><td>The ECP hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x4B00</code></td><td><code>ECP_IN_PROGRESS</code></td><td>Operation in progress, call again with the same parameters to continue</td></tr>
+<tr><td><code>-0x4580</code></td><td><code>RSA_HW_ACCEL_FAILED</code></td><td>RSA hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x4500</code></td><td><code>RSA_UNSUPPORTED_OPERATION</code></td><td>The implementation does not offer the requested operation, for example, because of security violations or lack of functionality (version 2.28)</td></tr>
+<tr><td><code>-0x4480</code></td><td><code>RSA_RNG_FAILED</code></td><td>The random generator failed to generate non-zeros</td></tr>
+<tr><td><code>-0x4400</code></td><td><code>RSA_OUTPUT_TOO_LARGE</code></td><td>The output buffer for decryption is not large enough</td></tr>
+<tr><td><code>-0x4380</code></td><td><code>RSA_VERIFY_FAILED</code></td><td>The PKCS#1 verification failed</td></tr>
+<tr><td><code>-0x4300</code></td><td><code>RSA_PRIVATE_FAILED</code></td><td>The private key operation failed</td></tr>
+<tr><td><code>-0x4280</code></td><td><code>RSA_PUBLIC_FAILED</code></td><td>The public key operation failed</td></tr>
+<tr><td><code>-0x4200</code></td><td><code>RSA_KEY_CHECK_FAILED</code></td><td>Key failed to pass the validity check of the library</td></tr>
+<tr><td><code>-0x4180</code></td><td><code>RSA_KEY_GEN_FAILED</code></td><td>Something failed during generation of a key</td></tr>
+<tr><td><code>-0x4100</code></td><td><code>RSA_INVALID_PADDING</code></td><td>Input data contains invalid padding and is rejected</td></tr>
+<tr><td><code>-0x4080</code></td><td><code>RSA_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x3F80</code></td><td><code>PK_ALLOC_FAILED</code></td><td>Memory allocation failed</td></tr>
+<tr><td><code>-0x3F00</code></td><td><code>PK_TYPE_MISMATCH</code></td><td>Type mismatch, eg attempt to encrypt with an ECDSA key</td></tr>
+<tr><td><code>-0x3E80</code></td><td><code>PK_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x3E00</code></td><td><code>PK_FILE_IO_ERROR</code></td><td>Read/write of file failed</td></tr>
+<tr><td><code>-0x3D80</code></td><td><code>PK_KEY_INVALID_VERSION</code></td><td>Unsupported key version</td></tr>
+<tr><td><code>-0x3D00</code></td><td><code>PK_KEY_INVALID_FORMAT</code></td><td>Invalid key tag or value</td></tr>
+<tr><td><code>-0x3C80</code></td><td><code>PK_UNKNOWN_PK_ALG</code></td><td>Key algorithm is unsupported (only RSA and EC are supported)</td></tr>
+<tr><td><code>-0x3C00</code></td><td><code>PK_PASSWORD_REQUIRED</code></td><td>Private key password can't be empty</td></tr>
+<tr><td><code>-0x3B80</code></td><td><code>PK_PASSWORD_MISMATCH</code></td><td>Given private key password does not allow for correct decryption</td></tr>
+<tr><td><code>-0x3B00</code></td><td><code>PK_INVALID_PUBKEY</code></td><td>The pubkey tag or value is invalid (only RSA and EC are supported)</td></tr>
+<tr><td><code>-0x3A80</code></td><td><code>PK_INVALID_ALG</code></td><td>The algorithm tag or value is invalid</td></tr>
+<tr><td><code>-0x3A00</code></td><td><code>PK_UNKNOWN_NAMED_CURVE</code></td><td>Elliptic curve is unsupported (only NIST curves are supported)</td></tr>
+<tr><td><code>-0x3980</code></td><td><code>PK_FEATURE_UNAVAILABLE</code></td><td>Unavailable feature, e.g. RSA disabled for RSA key</td></tr>
+<tr><td><code>-0x3900</code></td><td><code>PK_SIG_LEN_MISMATCH</code></td><td>The buffer contains a valid signature followed by more data</td></tr>
+<tr><td><code>-0x3880</code></td><td><code>PK_HW_ACCEL_FAILED</code></td><td>PK hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x3880</code></td><td><code>PK_BUFFER_TOO_SMALL</code></td><td>The output buffer is too small (version 3.6)</td></tr>
+<tr><td><code>-0x3580</code></td><td><code>DHM_SET_GROUP_FAILED</code></td><td>Setting the modulus and generator failed</td></tr>
+<tr><td><code>-0x3500</code></td><td><code>DHM_HW_ACCEL_FAILED</code></td><td>DHM hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x3480</code></td><td><code>DHM_FILE_IO_ERROR</code></td><td>Read or write of file failed</td></tr>
+<tr><td><code>-0x3400</code></td><td><code>DHM_ALLOC_FAILED</code></td><td>Allocation of memory failed</td></tr>
+<tr><td><code>-0x3380</code></td><td><code>DHM_INVALID_FORMAT</code></td><td>The ASN.1 data is not formatted correctly</td></tr>
+<tr><td><code>-0x3300</code></td><td><code>DHM_CALC_SECRET_FAILED</code></td><td>Calculation of the DHM secret failed</td></tr>
+<tr><td><code>-0x3280</code></td><td><code>DHM_MAKE_PUBLIC_FAILED</code></td><td>Making of the public value failed</td></tr>
+<tr><td><code>-0x3200</code></td><td><code>DHM_READ_PUBLIC_FAILED</code></td><td>Reading of the public values failed</td></tr>
+<tr><td><code>-0x3180</code></td><td><code>DHM_MAKE_PARAMS_FAILED</code></td><td>Making of the DHM parameters failed</td></tr>
+<tr><td><code>-0x3100</code></td><td><code>DHM_READ_PARAMS_FAILED</code></td><td>Reading of the DHM parameters failed</td></tr>
+<tr><td><code>-0x3080</code></td><td><code>DHM_BAD_INPUT_DATA</code></td><td>Bad input parameters</td></tr>
+<tr><td><code>-0x3000</code></td><td><code>X509_FATAL_ERROR</code></td><td>A fatal error occurred, eg the chain is too long or the vrfy callback failed</td></tr>
+<tr><td><code>-0x2F80</code></td><td><code>PKCS5_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x2F00</code></td><td><code>PKCS5_INVALID_FORMAT</code></td><td>Unexpected ASN.1 data</td></tr>
+<tr><td><code>-0x2E80</code></td><td><code>PKCS5_FEATURE_UNAVAILABLE</code></td><td>Requested encryption or digest alg not available</td></tr>
+<tr><td><code>-0x2E00</code></td><td><code>PKCS5_PASSWORD_MISMATCH</code></td><td>Given private key password does not allow for correct decryption</td></tr>
+<tr><td><code>-0x2980</code></td><td><code>X509_BUFFER_TOO_SMALL</code></td><td>Destination buffer is too small</td></tr>
+<tr><td><code>-0x2900</code></td><td><code>X509_FILE_IO_ERROR</code></td><td>Read/write of file failed</td></tr>
+<tr><td><code>-0x2880</code></td><td><code>X509_ALLOC_FAILED</code></td><td>Allocation of memory failed</td></tr>
+<tr><td><code>-0x2800</code></td><td><code>X509_BAD_INPUT_DATA</code></td><td>Input invalid</td></tr>
+<tr><td><code>-0x2780</code></td><td><code>X509_CERT_UNKNOWN_FORMAT</code></td><td>Format not recognized as DER or PEM</td></tr>
+<tr><td><code>-0x2700</code></td><td><code>X509_CERT_VERIFY_FAILED</code></td><td>Certificate verification failed, e.g. CRL, CA or signature check failed</td></tr>
+<tr><td><code>-0x2680</code></td><td><code>X509_SIG_MISMATCH</code></td><td>Signature algorithms do not match</td></tr>
+<tr><td><code>-0x2600</code></td><td><code>X509_UNKNOWN_SIG_ALG</code></td><td>Signature algorithm (oid) is unsupported</td></tr>
+<tr><td><code>-0x2580</code></td><td><code>X509_UNKNOWN_VERSION</code></td><td>CRT/CRL/CSR has an unsupported version number</td></tr>
+<tr><td><code>-0x2500</code></td><td><code>X509_INVALID_EXTENSIONS</code></td><td>The extension tag or value is invalid</td></tr>
+<tr><td><code>-0x2480</code></td><td><code>X509_INVALID_SIGNATURE</code></td><td>The signature tag or value invalid</td></tr>
+<tr><td><code>-0x2400</code></td><td><code>X509_INVALID_DATE</code></td><td>The date tag or value is invalid</td></tr>
+<tr><td><code>-0x2380</code></td><td><code>X509_INVALID_NAME</code></td><td>The name tag or value is invalid</td></tr>
+<tr><td><code>-0x2300</code></td><td><code>X509_INVALID_ALG</code></td><td>The algorithm tag or value is invalid</td></tr>
+<tr><td><code>-0x2280</code></td><td><code>X509_INVALID_SERIAL</code></td><td>The serial tag or value is invalid</td></tr>
+<tr><td><code>-0x2200</code></td><td><code>X509_INVALID_VERSION</code></td><td>The CRT/CRL/CSR version element is invalid</td></tr>
+<tr><td><code>-0x2180</code></td><td><code>X509_INVALID_FORMAT</code></td><td>The CRT/CRL/CSR format is invalid, e.g. different type expected</td></tr>
+<tr><td><code>-0x2100</code></td><td><code>X509_UNKNOWN_OID</code></td><td>Requested OID is unknown</td></tr>
+<tr><td><code>-0x2080</code></td><td><code>X509_FEATURE_UNAVAILABLE</code></td><td>Unavailable feature, e.g. RSA hashing/encryption combination</td></tr>
+<tr><td><code>-0x1F80</code></td><td><code>PKCS12_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x1F00</code></td><td><code>PKCS12_FEATURE_UNAVAILABLE</code></td><td>Feature not available, e.g. unsupported encryption scheme</td></tr>
+<tr><td><code>-0x1E80</code></td><td><code>PKCS12_PBE_INVALID_FORMAT</code></td><td>PBE ASN.1 data not as expected</td></tr>
+<tr><td><code>-0x1E00</code></td><td><code>PKCS12_PASSWORD_MISMATCH</code></td><td>Given private key password does not allow for correct decryption</td></tr>
+<tr><td><code>-0x1480</code></td><td><code>PEM_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x1400</code></td><td><code>PEM_FEATURE_UNAVAILABLE</code></td><td>Unavailable feature, e.g. hashing/encryption combination</td></tr>
+<tr><td><code>-0x1380</code></td><td><code>PEM_PASSWORD_MISMATCH</code></td><td>Given private key password does not allow for correct decryption</td></tr>
+<tr><td><code>-0x1300</code></td><td><code>PEM_PASSWORD_REQUIRED</code></td><td>Private key password can't be empty</td></tr>
+<tr><td><code>-0x1280</code></td><td><code>PEM_UNKNOWN_ENC_ALG</code></td><td>Unsupported key encryption algorithm</td></tr>
+<tr><td><code>-0x1200</code></td><td><code>PEM_INVALID_ENC_IV</code></td><td>RSA IV is not in hex-format</td></tr>
+<tr><td><code>-0x1180</code></td><td><code>PEM_ALLOC_FAILED</code></td><td>Failed to allocate memory</td></tr>
+<tr><td><code>-0x1100</code></td><td><code>PEM_INVALID_DATA</code></td><td>PEM string is not as expected</td></tr>
+<tr><td><code>-0x1080</code></td><td><code>PEM_NO_HEADER_FOOTER_PRESENT</code></td><td>No PEM header or footer found</td></tr>
+<tr><td><code>-0x007A</code></td><td><code>CMAC_HW_ACCEL_FAILED</code></td><td>CMAC hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0076</code></td><td><code>SHA3_BAD_INPUT_DATA</code></td><td>SHA-3 input data was malformed (version 3.6)</td></tr>
+<tr><td><code>-0x0075</code></td><td><code>SHA512_BAD_INPUT_DATA</code></td><td>SHA-512 input data was malformed</td></tr>
+<tr><td><code>-0x0074</code></td><td><code>SHA256_BAD_INPUT_DATA</code></td><td>SHA-256 input data was malformed</td></tr>
+<tr><td><code>-0x0073</code></td><td><code>SHA1_BAD_INPUT_DATA</code></td><td>SHA-1 input data was malformed</td></tr>
+<tr><td><code>-0x0072</code></td><td><code>PLATFORM_FEATURE_UNSUPPORTED</code></td><td>The requested feature is not supported by the platform</td></tr>
+<tr><td><code>-0x0070</code></td><td><code>PLATFORM_HW_ACCEL_FAILED</code></td><td>Hardware accelerator failed</td></tr>
+<tr><td><code>-0x006E</code></td><td><code>ERROR_CORRUPTION_DETECTED</code></td><td>This is a bug in the library</td></tr>
+<tr><td><code>-0x006C</code></td><td><code>ASN1_BUF_TOO_SMALL</code></td><td>Buffer too small when writing ASN.1 data structure</td></tr>
+<tr><td><code>-0x006A</code></td><td><code>ASN1_ALLOC_FAILED</code></td><td>Memory allocation failed</td></tr>
+<tr><td><code>-0x0068</code></td><td><code>ASN1_INVALID_DATA</code></td><td>Data is invalid</td></tr>
+<tr><td><code>-0x0066</code></td><td><code>ASN1_LENGTH_MISMATCH</code></td><td>Actual length differs from expected length</td></tr>
+<tr><td><code>-0x0064</code></td><td><code>ASN1_INVALID_LENGTH</code></td><td>Error when trying to determine the length or invalid length</td></tr>
+<tr><td><code>-0x0062</code></td><td><code>ASN1_UNEXPECTED_TAG</code></td><td>ASN1 tag was of an unexpected value</td></tr>
+<tr><td><code>-0x0060</code></td><td><code>ASN1_OUT_OF_DATA</code></td><td>Out of data when parsing an ASN1 data structure</td></tr>
+<tr><td><code>-0x005E</code></td><td><code>ARIA_INVALID_INPUT_LENGTH</code></td><td>Invalid data input length</td></tr>
+<tr><td><code>-0x005C</code></td><td><code>ARIA_BAD_INPUT_DATA</code></td><td>Bad input data</td></tr>
+<tr><td><code>-0x005B</code></td><td><code>POLY1305_HW_ACCEL_FAILED</code></td><td>Poly1305 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x005A</code></td><td><code>ARIA_FEATURE_UNAVAILABLE</code></td><td>Feature not available. For example, an unsupported ARIA key size (version 2.28)</td></tr>
+<tr><td><code>-0x0059</code></td><td><code>POLY1305_FEATURE_UNAVAILABLE</code></td><td>Feature not available. For example, s part of the API is not implemented (version 2.28)</td></tr>
+<tr><td><code>-0x0058</code></td><td><code>ARIA_HW_ACCEL_FAILED</code></td><td>ARIA hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0057</code></td><td><code>POLY1305_BAD_INPUT_DATA</code></td><td>Invalid input parameter(s)</td></tr>
+<tr><td><code>-0x0056</code></td><td><code>CHACHAPOLY_AUTH_FAILED</code></td><td>Authenticated decryption failed: data was not authentic</td></tr>
+<tr><td><code>-0x0055</code></td><td><code>CHACHA20_HW_ACCEL_FAILED</code></td><td>Chacha20 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0054</code></td><td><code>CHACHAPOLY_BAD_STATE</code></td><td>The requested operation is not permitted in the current state</td></tr>
+<tr><td><code>-0x0053</code></td><td><code>CHACHA20_FEATURE_UNAVAILABLE</code></td><td>Feature not available. For example, s part of the API is not implemented (version 2.28)</td></tr>
+<tr><td><code>-0x0052</code></td><td><code>NET_UNKNOWN_HOST</code></td><td>Failed to get an IP address for the given hostname</td></tr>
+<tr><td><code>-0x0051</code></td><td><code>CHACHA20_BAD_INPUT_DATA</code></td><td>Invalid input parameter(s)</td></tr>
+<tr><td><code>-0x0050</code></td><td><code>NET_CONN_RESET</code></td><td>Connection was reset by peer</td></tr>
+<tr><td><code>-0x004E</code></td><td><code>NET_SEND_FAILED</code></td><td>Sending information through the socket failed</td></tr>
+<tr><td><code>-0x004C</code></td><td><code>NET_RECV_FAILED</code></td><td>Reading information from the socket failed</td></tr>
+<tr><td><code>-0x004A</code></td><td><code>NET_ACCEPT_FAILED</code></td><td>Could not accept the incoming connection</td></tr>
+<tr><td><code>-0x0049</code></td><td><code>NET_BAD_INPUT_DATA</code></td><td>Input invalid</td></tr>
+<tr><td><code>-0x0048</code></td><td><code>NET_LISTEN_FAILED</code></td><td>Could not listen on the socket</td></tr>
+<tr><td><code>-0x0047</code></td><td><code>NET_POLL_FAILED</code></td><td>Polling the net context failed</td></tr>
+<tr><td><code>-0x0046</code></td><td><code>NET_BIND_FAILED</code></td><td>Binding of the socket failed</td></tr>
+<tr><td><code>-0x0045</code></td><td><code>NET_INVALID_CONTEXT</code></td><td>The context is invalid, eg because it was free()ed</td></tr>
+<tr><td><code>-0x0044</code></td><td><code>NET_CONNECT_FAILED</code></td><td>The connection to the given server / port failed</td></tr>
+<tr><td><code>-0x0043</code></td><td><code>NET_BUFFER_TOO_SMALL</code></td><td>Buffer is too small to hold the data</td></tr>
+<tr><td><code>-0x0042</code></td><td><code>NET_SOCKET_FAILED</code></td><td>Failed to open a socket</td></tr>
+<tr><td><code>-0x0040</code></td><td><code>ENTROPY_NO_SOURCES_DEFINED</code></td><td>No sources have been added to poll</td></tr>
+<tr><td><code>-0x003F</code></td><td><code>ENTROPY_FILE_IO_ERROR</code></td><td>Read/write error in file</td></tr>
+<tr><td><code>-0x003E</code></td><td><code>ENTROPY_MAX_SOURCES</code></td><td>No more sources can be added</td></tr>
+<tr><td><code>-0x003D</code></td><td><code>ENTROPY_NO_STRONG_SOURCE</code></td><td>No strong sources have been added to poll</td></tr>
+<tr><td><code>-0x003C</code></td><td><code>ENTROPY_SOURCE_FAILED</code></td><td>Critical entropy source failure</td></tr>
+<tr><td><code>-0x003A</code></td><td><code>CTR_DRBG_FILE_IO_ERROR</code></td><td>Read or write error in file</td></tr>
+<tr><td><code>-0x0039</code></td><td><code>SHA512_HW_ACCEL_FAILED</code></td><td>SHA-512 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0038</code></td><td><code>CTR_DRBG_INPUT_TOO_BIG</code></td><td>The input (entropy + additional data) is too large</td></tr>
+<tr><td><code>-0x0037</code></td><td><code>SHA256_HW_ACCEL_FAILED</code></td><td>SHA-256 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0036</code></td><td><code>CTR_DRBG_REQUEST_TOO_BIG</code></td><td>The requested random buffer length is too big</td></tr>
+<tr><td><code>-0x0035</code></td><td><code>SHA1_HW_ACCEL_FAILED</code></td><td>SHA-1 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0034</code></td><td><code>CTR_DRBG_ENTROPY_SOURCE_FAILED</code></td><td>The entropy source failed</td></tr>
+<tr><td><code>-0x0033</code></td><td><code>DES_HW_ACCEL_FAILED</code></td><td>DES hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0032</code></td><td><code>DES_INVALID_INPUT_LENGTH</code></td><td>The data input has an invalid length</td></tr>
+<tr><td><code>-0x0031</code></td><td><code>RIPEMD160_HW_ACCEL_FAILED</code></td><td>RIPEMD160 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0030</code></td><td><code>PADLOCK_DATA_MISALIGNED</code></td><td>Input data should be aligned (version 2.28)</td></tr>
+<tr><td><code>-0x002F</code></td><td><code>MD5_HW_ACCEL_FAILED</code></td><td>MD5 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x002E</code></td><td><code>OID_NOT_FOUND</code></td><td>OID is not found</td></tr>
+<tr><td><code>-0x002D</code></td><td><code>MD4_HW_ACCEL_FAILED</code></td><td>MD4 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x002C</code></td><td><code>BASE64_INVALID_CHARACTER</code></td><td>Invalid character in input</td></tr>
+<tr><td><code>-0x002B</code></td><td><code>MD2_HW_ACCEL_FAILED</code></td><td>MD2 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x002A</code></td><td><code>BASE64_BUFFER_TOO_SMALL</code></td><td>Output buffer too small</td></tr>
+<tr><td><code>-0x0029</code></td><td><code>XTEA_HW_ACCEL_FAILED</code></td><td>XTEA hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0028</code></td><td><code>XTEA_INVALID_INPUT_LENGTH</code></td><td>The data input has an invalid length (version 2.28)</td></tr>
+<tr><td><code>-0x0027</code></td><td><code>CAMELLIA_HW_ACCEL_FAILED</code></td><td>Camellia hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0026</code></td><td><code>CAMELLIA_INVALID_INPUT_LENGTH</code></td><td>Invalid data input length</td></tr>
+<tr><td><code>-0x0025</code></td><td><code>AES_HW_ACCEL_FAILED</code></td><td>AES hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0024</code></td><td><code>CAMELLIA_BAD_INPUT_DATA</code></td><td>Bad input data</td></tr>
+<tr><td><code>-0x0023</code></td><td><code>AES_FEATURE_UNAVAILABLE</code></td><td>Feature not available. For example, an unsupported AES key size (version 2.28)</td></tr>
+<tr><td><code>-0x0022</code></td><td><code>AES_INVALID_INPUT_LENGTH</code></td><td>Invalid data input length</td></tr>
+<tr><td><code>-0x0021</code></td><td><code>AES_BAD_INPUT_DATA</code></td><td>Invalid input data</td></tr>
+<tr><td><code>-0x0020</code></td><td><code>AES_INVALID_KEY_LENGTH</code></td><td>Invalid key length</td></tr>
+<tr><td><code>-0x001E</code></td><td><code>THREADING_MUTEX_ERROR</code></td><td>Locking / unlocking / free failed with error code</td></tr>
+<tr><td><code>-0x001C</code></td><td><code>THREADING_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x001A</code></td><td><code>THREADING_FEATURE_UNAVAILABLE</code></td><td>The selected feature is not available (version 2.28)</td></tr>
+<tr><td><code>-0x0019</code></td><td><code>ARC4_HW_ACCEL_FAILED</code></td><td>ARC4 hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0019</code></td><td><code>LMS_BUFFER_TOO_SMALL</code></td><td>Input/output buffer is too small to contain requited data (version 3.6)</td></tr>
+<tr><td><code>-0x0018</code></td><td><code>BLOWFISH_INVALID_INPUT_LENGTH</code></td><td>Invalid data input length (version 2.28)</td></tr>
+<tr><td><code>-0x0017</code></td><td><code>BLOWFISH_HW_ACCEL_FAILED</code></td><td>Blowfish hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0017</code></td><td><code>LMS_ALLOC_FAILED</code></td><td>LMS failed to allocate space for a private key (version 3.6)</td></tr>
+<tr><td><code>-0x0016</code></td><td><code>BLOWFISH_BAD_INPUT_DATA</code></td><td>Bad input data (version 2.28)</td></tr>
+<tr><td><code>-0x0016</code></td><td><code>GCM_BUFFER_TOO_SMALL</code></td><td>An output buffer is too small (version 3.6)</td></tr>
+<tr><td><code>-0x0015</code></td><td><code>LMS_VERIFY_FAILED</code></td><td>LMS signature verification failed (version 3.6)</td></tr>
+<tr><td><code>-0x0014</code></td><td><code>GCM_BAD_INPUT</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x0013</code></td><td><code>GCM_HW_ACCEL_FAILED</code></td><td>GCM hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0013</code></td><td><code>LMS_OUT_OF_PRIVATE_KEYS</code></td><td>Specified LMS key has utilised all of its private keys (version 3.6)</td></tr>
+<tr><td><code>-0x0012</code></td><td><code>GCM_AUTH_FAILED</code></td><td>Authenticated decryption failed</td></tr>
+<tr><td><code>-0x0011</code></td><td><code>CCM_HW_ACCEL_FAILED</code></td><td>CCM hardware accelerator failed (version 2.28)</td></tr>
+<tr><td><code>-0x0011</code></td><td><code>LMS_BAD_INPUT_DATA</code></td><td>Bad data has been input to an LMS function (version 3.6)</td></tr>
+<tr><td><code>-0x0010</code></td><td><code>MPI_ALLOC_FAILED</code></td><td>Memory allocation failed</td></tr>
+<tr><td><code>-0x000F</code></td><td><code>CCM_AUTH_FAILED</code></td><td>Authenticated decryption failed</td></tr>
+<tr><td><code>-0x000E</code></td><td><code>MPI_NOT_ACCEPTABLE</code></td><td>The input arguments are not acceptable</td></tr>
+<tr><td><code>-0x000D</code></td><td><code>CCM_BAD_INPUT</code></td><td>Bad input parameters to the function</td></tr>
+<tr><td><code>-0x000C</code></td><td><code>MPI_DIVISION_BY_ZERO</code></td><td>The input argument for division is zero, which is not allowed</td></tr>
+<tr><td><code>-0x000B</code></td><td><code>OID_BUF_TOO_SMALL</code></td><td>output buffer is too small</td></tr>
+<tr><td><code>-0x000A</code></td><td><code>MPI_NEGATIVE_VALUE</code></td><td>The input arguments are negative or result in illegal output</td></tr>
+<tr><td><code>-0x0009</code></td><td><code>HMAC_DRBG_ENTROPY_SOURCE_FAILED</code></td><td>The entropy source failed</td></tr>
+<tr><td><code>-0x0008</code></td><td><code>MPI_BUFFER_TOO_SMALL</code></td><td>The buffer is too small to write to</td></tr>
+<tr><td><code>-0x0007</code></td><td><code>HMAC_DRBG_FILE_IO_ERROR</code></td><td>Read/write error in file</td></tr>
+<tr><td><code>-0x0006</code></td><td><code>MPI_INVALID_CHARACTER</code></td><td>There is an invalid character in the digit string</td></tr>
+<tr><td><code>-0x0005</code></td><td><code>HMAC_DRBG_INPUT_TOO_BIG</code></td><td>Input too large (Entropy + additional)</td></tr>
+<tr><td><code>-0x0004</code></td><td><code>MPI_BAD_INPUT_DATA</code></td><td>Bad input parameters to function</td></tr>
+<tr><td><code>-0x0003</code></td><td><code>HMAC_DRBG_REQUEST_TOO_BIG</code></td><td>Too many random requested in single call</td></tr>
+<tr><td><code>-0x0002</code></td><td><code>MPI_FILE_IO_ERROR</code></td><td>An error occurred while reading from or writing to a file</td></tr>
+<tr><td><code>-0x0001</code></td><td><code>ERROR_GENERIC_ERROR</code></td><td>Generic error</td></tr>
+</tbody></table></div>
+
+<h2 id="esp">ESP-TLS codes</h2>
+<div class="tablewrap"><table><thead><tr><th scope="col">Code</th><th scope="col">Name</th></tr></thead><tbody>
+<tr><td><code>0x8001</code></td><td><code>ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME</code></td></tr>
+<tr><td><code>0x8002</code></td><td><code>ESP_ERR_ESP_TLS_CANNOT_CREATE_SOCKET</code></td></tr>
+<tr><td><code>0x8003</code></td><td><code>ESP_ERR_ESP_TLS_UNSUPPORTED_PROTOCOL_FAMILY</code></td></tr>
+<tr><td><code>0x8004</code></td><td><code>ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST</code></td></tr>
+<tr><td><code>0x8005</code></td><td><code>ESP_ERR_ESP_TLS_SOCKET_SETOPT_FAILED</code></td></tr>
+<tr><td><code>0x8006</code></td><td><code>ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT</code></td></tr>
+<tr><td><code>0x8007</code></td><td><code>ESP_ERR_ESP_TLS_SE_FAILED</code></td></tr>
+<tr><td><code>0x8008</code></td><td><code>ESP_ERR_ESP_TLS_TCP_CLOSED_FIN</code></td></tr>
+<tr><td><code>0x8009</code></td><td><code>ESP_ERR_ESP_TLS_SERVER_HANDSHAKE_TIMEOUT</code></td></tr>
+<tr><td><code>0x8010</code></td><td><code>ESP_ERR_MBEDTLS_CERT_PARTLY_OK</code></td></tr>
+<tr><td><code>0x8011</code></td><td><code>ESP_ERR_MBEDTLS_CTR_DRBG_SEED_FAILED</code></td></tr>
+<tr><td><code>0x8012</code></td><td><code>ESP_ERR_MBEDTLS_SSL_SET_HOSTNAME_FAILED</code></td></tr>
+<tr><td><code>0x8013</code></td><td><code>ESP_ERR_MBEDTLS_SSL_CONFIG_DEFAULTS_FAILED</code></td></tr>
+<tr><td><code>0x8014</code></td><td><code>ESP_ERR_MBEDTLS_SSL_CONF_ALPN_PROTOCOLS_FAILED</code></td></tr>
+<tr><td><code>0x8015</code></td><td><code>ESP_ERR_MBEDTLS_X509_CRT_PARSE_FAILED</code></td></tr>
+<tr><td><code>0x8016</code></td><td><code>ESP_ERR_MBEDTLS_SSL_CONF_OWN_CERT_FAILED</code></td></tr>
+<tr><td><code>0x8017</code></td><td><code>ESP_ERR_MBEDTLS_SSL_SETUP_FAILED</code></td></tr>
+<tr><td><code>0x8018</code></td><td><code>ESP_ERR_MBEDTLS_SSL_WRITE_FAILED</code></td></tr>
+<tr><td><code>0x8019</code></td><td><code>ESP_ERR_MBEDTLS_PK_PARSE_KEY_FAILED</code></td></tr>
+<tr><td><code>0x801a</code></td><td><code>ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED</code></td></tr>
+<tr><td><code>0x801b</code></td><td><code>ESP_ERR_MBEDTLS_SSL_CONF_PSK_FAILED</code></td></tr>
+<tr><td><code>0x801c</code></td><td><code>ESP_ERR_MBEDTLS_SSL_TICKET_SETUP_FAILED</code></td></tr>
+<tr><td><code>0x801d</code></td><td><code>ESP_ERR_MBEDTLS_SSL_READ_FAILED</code></td></tr>
+</tbody></table></div>
+<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
+</div></main>
+<footer><div class="wrap">
+<p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
+<p>Not affiliated with Arm, Espressif, Nordic Semiconductor, Quectel, the Modbus Organization, the SunSpec Alliance, or the Zephyr, Mbed TLS and MCUboot projects.</p>
+</div></footer>
+</body>
+</html>
