@@ -54,7 +54,7 @@ export function decodeUart(input, rate = 115200, rx = '8N1') {
     } else if (a.baud !== rate) add('bad', `The sender probably uses ${n(a.baud)} baud`, `You are reading at ${n(rate)}.${slow ? ' The difference is too large to be sure about the data format.' : ` The format is ${or(a.formats)}.`}${a.inverted ? ' The signal is also inverted.' : ''}`, [`Set your receiver to ${n(a.baud)} baud, ${slow || a.formats.includes('8N1') ? '8N1' : a.formats[0]}.${slow ? ' If the text is still wrong, paste the new bytes here.' : ''}`, ...(a.inverted ? ['Use an inverting adapter, or turn on RX inversion.'] : [])]);
     else add('bad', 'The signal is inverted', `The baud rate ${n(rate)} is right, but high and low are exchanged.`, ['An RS-232 line on a logic-level input looks like this. RS-232 voltages can also damage the input, so use a level converter such as a MAX3232.', 'If the levels are safe, turn on RX inversion in your UART or USB adapter.']);
     if (g.dropped) summary[0].text += ' Your program seems to drop bytes that have a framing error.';
-    if (a.sure > .4) base.text = a.text;
+    if (a.sure > .75) base.text = a.text;
   } else {
     const list = g.chance < .01 ? g.groups.filter(x => x.p > .05 && fits(x)).slice(0, 3) : [];
     if (list.length > 1) add('info', 'More than one setting fits', `These fit about equally well: ${list.map(x => `${n(x.baud)} baud${x.inverted ? ', inverted' : ''}`).join('; ')}.`, ['Paste more bytes.', 'Or try these settings one after another.']);
