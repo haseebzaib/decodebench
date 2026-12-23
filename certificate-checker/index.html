@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Device certificate checker: key match, chain and C array export</title>
+<meta name="description" content="Paste a device certificate, its private key and CA chain. Check that they match and are valid for TLS, then export them as a C string or byte array.">
+<meta property="og:title" content="Device certificate checker: key match, chain and C array export">
+<meta property="og:description" content="Paste a device certificate, its private key and CA chain. Check that they match and are valid for TLS, then export them as a C string or byte array.">
+<meta property="og:type" content="website">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/site.css">
+<script type="module" src="../js/page-cert.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 58 14" aria-hidden="true"><rect x="0.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="7.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="14.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="21.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="30.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="37.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="44.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="51.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/></svg>DecodeBench</a>
+<nav aria-label="Main"><a href="../hardfault-decoder/">HardFault</a> <a href="../at-command-decoder/">Modem log</a> <a href="../certificate-checker/" aria-current="page">Certificate</a> <a href="../about/">About</a></nav>
+</div></header>
+<main id="main"><div class="wrap">
+<h1>Device certificate checker</h1>
+<p class="lead">Paste a certificate, and its key and CA certificates if you have them. You can put everything in the box together.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Certificates, request or key</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="good">working chain</button> <button type="button" data-sample="mismatch">wrong key</button> <button type="button" data-sample="expired">expired</button> <button type="button" data-sample="csr">request</button></div>
+    <div class="opts">
+      <label for="role">Used as<select id="role"><option value="client">TLS client (device)</option><option value="server">TLS server</option></select></label>
+      <label for="when">Check on this date<input type="date" id="when"></label>
+    </div>
+    <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a>. For a production key, use OpenSSL on your own machine instead.</p>
+  </div>
+  <div class="out" id="out" aria-live="polite"><p class="empty">The checks appear here once you paste a certificate.</p></div>
+</div>
+
+<h2>What it checks</h2>
+<ul>
+  <li>The private key belongs to the certificate or request.</li>
+  <li>Each certificate was really signed by the next one. Names alone can match by accident, for example after a test CA was created again.</li>
+  <li>The order is right: device first, then each issuer.</li>
+  <li>The dates are valid now, or on a date you choose.</li>
+  <li>The certificate is allowed for TLS client or server use.</li>
+  <li>The CA certificates are allowed to sign, and the chain is not too long for them.</li>
+</ul>
+<p>It does not check revocation, and it does not know which root certificates your server or device trusts.</p>
+
+<h2>When TLS fails on a device but not on your PC</h2>
+<h3>The clock is wrong</h3>
+<p>A board without a battery-backed clock often starts in 1970 or 2000. Every certificate is then "not valid yet". Set the time from the network or NTP before the first TLS connection. To see the effect, set the date above to an early year.</p>
+<h3>The intermediate certificate is missing</h3>
+<p>Browsers can often find a missing intermediate CA by themselves. Embedded TLS libraries usually do not. Send the full chain from the server, or store what the device needs to build it.</p>
+<h3>The PEM string has no line breaks or no final NUL</h3>
+<p>mbedTLS needs the length passed to <code>mbedtls_x509_crt_parse()</code> to include the terminating NUL for PEM data. For DER data, pass the exact length. The export above produces both forms.</p>
+<h3>The key type is not enabled</h3>
+<p>Small TLS builds often leave out RSA, P-384 or SHA-384. Compare the key and signature shown above with your library configuration.</p>
+
+<h2>Formats</h2>
+<p>Certificates (X.509), certificate requests (PKCS#10), private keys (PKCS#8, PKCS#1 and SEC1) and public keys, as PEM, base64, hex, a C string, or a DER file. Password-protected keys and PKCS#12 files (.p12, .pfx) are not opened. The decoder is tested against OpenSSL results for more than 200 certificates.</p>
+<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
+</div></main>
+<footer><div class="wrap">
+<p>Found a wrong result? <a href="https://github.com/haseebzaib/decodebench/issues">Report it on GitHub</a>.</p>
+<p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
+</div></footer>
+</body>
+</html>
