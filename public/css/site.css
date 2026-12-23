@@ -64,6 +64,7 @@ select, input[type=date], input[type=text] { font: inherit; font-size: .95rem; c
 .intro .pair p { margin: 0 0 .3rem; font-size: .93rem; color: var(--soft); }
 .intro .pair pre { padding: 0; margin: 0 0 .8rem; background: none; white-space: pre-wrap; }
 .intro .pair strong { display: block; color: var(--bad); font-size: 1.05rem; }
+.reports button { margin: 0 .25rem; padding: .1rem .5rem; } .reports button[aria-pressed=true] { background: var(--mark); color: var(--ink); text-decoration: none; font-weight: 650; }
 .small { display: block; color: var(--soft); font-size: .83rem; }
 .hex { font-size: .78rem; line-height: 1.5; overflow-wrap: anywhere; }
 .plain { list-style: none; margin: 0; padding: 0; } .plain li { margin: 0; }

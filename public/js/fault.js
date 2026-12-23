@@ -39,6 +39,7 @@ export const SFSR = [
   { bit: 7, name: 'LSERR', text: 'Error during lazy floating-point state activation or deactivation' },
 ];
 
+const mask = table => table.reduce((v, b) => v | (1 << b.bit), 0);
 const C = Object.fromEntries(CFSR.map(b => [b.name, (1 << b.bit) >>> 0]));
 const H = Object.fromEntries(HFSR.map(b => [b.name, (1 << b.bit) >>> 0]));
 const S = Object.fromEntries(SFSR.map(b => [b.name, (1 << b.bit) >>> 0]));
@@ -54,7 +55,7 @@ const ALIAS = { MMAR: 'MMFAR', PSR: 'XPSR', IP: 'R12', R13: 'SP', R14: 'LR', R15
 const ZEPHYR = {
   mpu: [[/^\s*Stacking error/i, 'MSTKERR'], [/^\s*Unstacking error/i, 'MUNSTKERR'], [/Data Access Violation/i, 'DACCVIOL'],
     [/Instruction Access Violation/i, 'IACCVIOL'], [/Floating-point lazy state/i, 'MLSPERR']],
-  bus: [[/^\s*Stacking error/i, 'STKERR'], [/^\s*Unstacking error/i, 'UNSTKERR'], [/Precise data bus error/i, 'PRECISERR'],
+  bus: [[/^\s*Stacking error/i, 'STKERR'], [/^\s*Unstacking error/i, 'UNSTKERR'], [/\bPrecise data bus error/i, 'PRECISERR'],
     [/Imprecise data bus error/i, 'IMPRECISERR'], [/Instruction bus error/i, 'IBUSERR'], [/Floating-point lazy state/i, 'LSPERR']],
   usage: [[/Division by zero/i, 'DIVBYZERO'], [/Unaligned memory access/i, 'UNALIGNED'], [/Stack overflow/i, 'STKOF'],
     [/No coprocessor instructions/i, 'NOCP'], [/Illegal load of EXC_RETURN/i, 'INVPC'], [/Illegal use of the EPSR/i, 'INVSTATE'],
@@ -68,41 +69,95 @@ export const ZEPHYR_CODE = { 17: 'MSTKERR', 18: 'MUNSTKERR', 19: 'DACCVIOL', 20:
   26: 'IMPRECISERR', 27: 'IBUSERR', 28: 'LSPERR', 30: 'DIVBYZERO', 31: 'UNALIGNED', 32: 'STKOF', 33: 'NOCP', 34: 'INVPC', 35: 'INVSTATE', 36: 'UNDEFINSTR' };
 const OTHER_CPU = /Guru Meditation|\bEXCVADDR\b|\bEXCCAUSE\b|\bmcause\b|\bmtval\b|\bMEPC\b|\bESR_EL|\bELR_EL|\bprefetch abort\b|\bdata abort\b/i;
 
-export function parseFault(input) {
-  const text = input.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\[[01](?:;\d+)?m/g, '');
-  const regs = {};
-  const info = { source: null, reports: 0, gdbRegs: false, fromText: false };
-  const set = (name, v) => { if (!(name in regs)) regs[name] = v >>> 0; };
-  let m;
+const WIDTH = { MMFSR: 8, BFSR: 8, UFSR: 16 };
+const STATUS = new Set(['CFSR', 'HFSR', 'SFSR', 'MMFSR', 'BFSR', 'UFSR']);
+const PAIR = /(?<![\w.])(?:SCB(?:->|\.|_))?(CFSR|HFSR|DFSR|AFSR|MMFAR|MMAR|BFAR|SFSR|SFAR|MMFSR|BFSR|UFSR|EXC_?RETURN|xPSR|PSR|MSP|PSP|SP|LR|PC|IP|R1[0-5]|R[0-9])(?![\w])(?:\/(?:lr|pc|ip|sp|[av][1-8]))?(?:\s*\([^)\n]*\))?\)?(?:\s+Address)?(\s*[:=]\s*|\s+)(?:\((?:unsigned|uint32_t)[^)]*\)\s*)?((?:const\s+)?(?:volatile\s+)?uint32_t\s+)?(0x[0-9a-f]+|[0-9a-f]{8})\b/gi;
+const DUMP = /\b(0xe000ed[0-9a-f]{2})\b[^:\n]*:((?:\s+0x[0-9a-f]+)+)/gi;
+const FATAL = /ZEPHYR FATAL ERROR (\d+)/gi;
 
-  const lone = text.trim().match(/^(?:0x)?([0-9a-f]{1,8})$/i);
-  if (lone && (/^\s*0x/i.test(text) || lone[1].length === 8)) {
-    set('CFSR', parseInt(lone[1], 16));
-    info.source = 'single value, read as CFSR';
+// A register value, or null if it does not fit the register. Values never wrap.
+function fit(name, raw) {
+  const digits = raw.replace(/^0x/i, '').replace(/^0+(?=.)/, '');
+  if (digits.length > 8) return null;
+  const v = parseInt(digits, 16);
+  return WIDTH[name] && v >= 2 ** WIDTH[name] ? null : v;
+}
+
+// Everything in the text that belongs to a crash, in order
+function tokens(text) {
+  const out = [];
+  for (const m of text.matchAll(PAIR)) {
+    if (!/[:=]/.test(m[2]) && !/^0x/i.test(m[4])) continue;
+    let name = m[1].toUpperCase().replace('EXCRETURN', 'EXC_RETURN'); name = ALIAS[name] || name;
+    out.push({ kind: 'reg', at: m.index, end: m.index + m[0].length, name, raw: m[4], gdb: !/[:=]/.test(m[2]) && !m[3] && /^(R\d+|SP|LR|PC|XPSR)$/.test(name) });
+  }
+  for (const m of text.matchAll(DUMP)) { // GDB: "0xe000ed28:  0x00020000  0x40000000"
+    let addr = parseInt(m[1], 16);
+    for (const raw of m[2].trim().split(/\s+/)) { if (SCS[addr]) out.push({ kind: 'reg', at: m.index, end: m.index + m[0].length, name: SCS[addr], raw }); addr += 4; }
+  }
+  for (const m of text.matchAll(/Faulting instruction address[^:=\n]*[:=]\s*(0x[0-9a-f]+)/gi)) out.push({ kind: 'reg', at: m.index, end: m.index + m[0].length, name: 'PC', raw: m[1] });
+  for (const m of text.matchAll(/Link Reg[^:\n]*:\s*(0xff[0-9a-f]{6})\b/gi)) out.push({ kind: 'reg', at: m.index, end: m.index + m[0].length, name: 'EXC_RETURN', raw: m[1] });
+  for (const m of text.matchAll(/\*{5}\s*(HARD|MPU|BUS|USAGE|SECURE) FAULT/gi)) out.push({ kind: 'head', at: m.index, end: m.index + m[0].length, name: m[1].toUpperCase() });
+  for (const m of text.matchAll(FATAL)) out.push({ kind: 'fatal', at: m.index, end: m.index + m[0].length });
+  for (const m of text.matchAll(/\*\*\* Booting /gi)) out.push({ kind: 'boot', at: m.index, end: m.index + m[0].length });
+  return out.sort((x, y) => x.at - y.at || x.end - y.end);
+}
+
+// Cut the text into one piece per crash, before anything is decoded. Evidence from
+// different crashes must never be combined, so when in doubt this starts a new piece.
+export function splitReports(text) {
+  const fresh = () => ({ seen: new Map(), heads: new Set(), status: false, fatal: false, frame: false, last: -1 });
+  let cur = fresh(), start = 0; const pieces = [];
+  for (const t of tokens(text)) {
+    const known = cur.status || cur.heads.size > 0;
+    let cut = false;
+    if (t.kind === 'boot') cut = known || cur.fatal;
+    else if (t.kind === 'fatal') cut = cur.fatal;
+    else if (t.kind === 'head') cut = cur.fatal || cur.frame || cur.heads.has(t.name);
+    else if (cur.fatal) cut = true;
+    else if (cur.seen.has(t.name)) cut = STATUS.has(t.name) || (known && ['PC', 'R0', 'XPSR', 'BFAR', 'MMFAR', 'SFAR'].includes(t.name) && cur.seen.get(t.name) !== fit(t.name, t.raw));
+    if (cut) {
+      const line = text.lastIndexOf('\n', t.at) + 1, at = line > cur.last ? line : t.at;
+      pieces.push({ text: text.slice(start, at), report: known || cur.fatal }); start = at; cur = fresh();
+    }
+    if (t.kind === 'reg') { if (!cur.seen.has(t.name)) cur.seen.set(t.name, fit(t.name, t.raw)); if (STATUS.has(t.name)) cur.status = true; if (t.name === 'PC' || t.name === 'R0') cur.frame = true; }
+    else if (t.kind === 'head') cur.heads.add(t.name); else if (t.kind === 'fatal') cur.fatal = true;
+    cur.last = t.end;
+  }
+  pieces.push({ text: text.slice(start), report: cur.status || cur.heads.size > 0 || cur.fatal });
+  const reports = pieces.filter(p => p.report).map(p => p.text);
+  return reports.length ? reports : [text];
+}
+
+export function parseFault(input, index = 0) {
+  const all = input.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\[[01](?:;\d+)?m/g, '');
+  const regs = {};
+  const info = { source: null, reports: 0, report: 0, gdbRegs: false, fromText: false, invalid: [], conflicts: [] };
+  const lone = all.trim().match(/^(?:0x)?([0-9a-f]{1,8})$/i);
+  if (lone && (/^\s*0x/i.test(all) || lone[1].length === 8)) {
+    regs.CFSR = parseInt(lone[1], 16) >>> 0; info.source = 'single value, read as CFSR'; info.reports = 1;
     return { regs, info };
   }
+  const reports = splitReports(all);
+  info.reports = reports.length; info.report = Math.min(Math.max(index, 0), reports.length - 1);
+  const text = reports[info.report];
 
-  // GDB memory dump: "0xe000ed28:  0x00020000  0x40000000"
-  const dump = /\b(0xe000ed[0-9a-f]{2})\b[^:\n]*:((?:\s+0x[0-9a-f]+)+)/gi;
-  while ((m = dump.exec(text))) {
-    let addr = parseInt(m[1], 16);
-    const words = m[2].trim().split(/\s+/);
-    if (words.some(w => w.length > 10)) continue;
-    for (const w of words) { if (SCS[addr]) set(SCS[addr], parseInt(w, 16)); addr += 4; }
-  }
-
-  const pair = /(?<![\w.])(?:SCB(?:->|\.|_))?(CFSR|HFSR|DFSR|AFSR|MMFAR|MMAR|BFAR|SFSR|SFAR|MMFSR|BFSR|UFSR|EXC_?RETURN|xPSR|PSR|MSP|PSP|SP|LR|PC|IP|R1[0-5]|R[0-9])(?![\w])(?:\/(?:lr|pc|ip|sp|[av][1-8]))?(?:\s*\([^)\n]*\))?\)?(?:\s+Address)?(\s*[:=]\s*|\s+)(?:\((?:unsigned|uint32_t)[^)]*\)\s*)?((?:const\s+)?(?:volatile\s+)?uint32_t\s+)?(0x[0-9a-f]{1,8}|[0-9a-f]{8})\b/gi;
-  while ((m = pair.exec(text))) {
-    let name = m[1].toUpperCase().replace('EXCRETURN', 'EXC_RETURN');
-    name = ALIAS[name] || name;
-    if (!/[:=]/.test(m[2])) {
-      if (!/^0x/i.test(m[4])) continue;
-      if (!m[3] && /^(R\d+|SP|LR|PC|XPSR)$/.test(name)) info.gdbRegs = true;
+  for (const t of tokens(text)) {
+    if (t.kind !== 'reg') continue;
+    const v = fit(t.name, t.raw);
+    if (v === null) { if (!info.invalid.some(i => i.name === t.name && i.raw === t.raw)) info.invalid.push({ name: t.name, raw: t.raw, bits: WIDTH[t.name] || 32 }); continue; }
+    if (t.gdb) info.gdbRegs = true;
+    if (!(t.name in regs)) regs[t.name] = v;
+    else if (regs[t.name] !== v && (t.name === 'PC' || t.name === 'LR')) {
+      const exc = x => (x >>> 24) === 0xff;
+      if (t.name === 'LR' && exc(regs.LR) !== exc(v)) { // LR inside the handler, and the saved LR
+        const [e, l] = exc(v) ? [v, regs.LR] : [regs.LR, v]; if (!('EXC_RETURN' in regs)) regs.EXC_RETURN = e; regs.LR = l;
+      } else if (!info.conflicts.includes(t.name)) info.conflicts.push(t.name);
     }
-    set(name, parseInt(m[4], 16));
   }
-  if ((m = text.match(/Link Reg[^:\n]*:\s*(0xff[0-9a-f]{6})\b/i))) set('EXC_RETURN', parseInt(m[1], 16));
-  if ((m = text.match(/Faulting instruction address[^:=\n]*[:=]\s*(0x[0-9a-f]+)/i))) regs.PC = parseInt(m[1], 16) >>> 0;
+  // Two different values, or one that does not fit: neither can be trusted
+  for (const n of info.conflicts) delete regs[n];
+  if (info.invalid.some(i => i.name === 'PC')) delete regs.PC;
 
   // Separate byte/halfword status registers
   if (!('CFSR' in regs) && ('MMFSR' in regs || 'BFSR' in regs || 'UFSR' in regs)) {
@@ -113,11 +168,8 @@ export function parseFault(input) {
   let section = null, cf = 0, hf = 0, sf = 0, sawText = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/^.*?<\w+>\s*[\w.]+:\s?/, '').replace(/^[EWID]: /, '').replace(/^\w+: (?= |\*)/, '');
-    if (/\*{5}\s*HARD FAULT/i.test(line)) { section = 'hard'; sawText = true; }
-    else if (/\*{5}\s*MPU FAULT/i.test(line)) { section = 'mpu'; sawText = true; }
-    else if (/\*{5}\s*BUS FAULT/i.test(line)) { section = 'bus'; sawText = true; }
-    else if (/\*{5}\s*USAGE FAULT/i.test(line)) { section = 'usage'; sawText = true; }
-    else if (/\*{5}\s*SECURE FAULT/i.test(line)) { section = 'secure'; sawText = true; }
+    const head = line.match(/\*{5}\s*(HARD|MPU|BUS|USAGE|SECURE) FAULT/i);
+    if (head) { section = head[1].toLowerCase(); sawText = true; }
     else if (/\*{5}/.test(line)) section = null;
     else if (section === 'hard') {
       if (/Fault escalation/i.test(line)) hf |= H.FORCED;
@@ -125,22 +177,21 @@ export function parseFault(input) {
       if (/Debug event/i.test(line)) hf |= H.DEBUGEVT;
     } else if (section === 'secure') {
       for (const [re, bit] of ZEPHYR_SECURE) if (re.test(line)) sf |= S[bit];
-      const a = line.match(/^\s*Address:\s*(0x[0-9a-f]+)/i); if (a) { sf |= S.SFARVALID; set('SFAR', parseInt(a[1], 16)); }
+      const m = line.match(/^\s*Address:\s*(0x[0-9a-f]+)/i), v = m && fit('SFAR', m[1]);
+      if (m && v === null) info.invalid.push({ name: 'SFAR', raw: m[1], bits: 32 }); else if (m) { sf |= S.SFARVALID; if (!('SFAR' in regs)) regs.SFAR = v; }
     } else if (section) {
       for (const [re, bit] of ZEPHYR[section]) if (re.test(line)) cf |= C[bit];
       if (section === 'mpu' && /MMFAR Address:\s*0x/i.test(line)) cf |= C.MMARVALID;
       if (section === 'bus' && /BFAR Address:\s*0x/i.test(line)) cf |= C.BFARVALID;
     }
-    if (/ZEPHYR FATAL ERROR/i.test(line)) { if (sawText) section = null; }
-    if ((sawText && /ZEPHYR FATAL ERROR/i.test(line))) break; // first report only
+    if (/ZEPHYR FATAL ERROR/i.test(line)) section = null;
   }
-  // "Imprecise data bus error" also contains "precise data bus error"
-  if ((cf & C.IMPRECISERR) && !/(^|[^m])Precise data bus error/m.test(text)) cf &= ~C.PRECISERR;
   if (sawText) {
     if (!('CFSR' in regs) && cf) { regs.CFSR = cf >>> 0; info.fromText = true; }
     if (!('HFSR' in regs) && hf) regs.HFSR = hf >>> 0;
     if (!('SFSR' in regs) && sf) regs.SFSR = sf >>> 0;
   }
+  let m;
   if ((m = text.match(/ZEPHYR FATAL ERROR (\d+): (.*?) on CPU/i))) {
     info.zephyr = { code: +m[1], reason: m[2] };
     const bit = ZEPHYR_CODE[m[1]];
@@ -150,10 +201,15 @@ export function parseFault(input) {
     }
   }
   if ((m = text.match(/Current thread:\s*(0x[0-9a-f]+)\s*\(([^)]*)\)/i))) info.thread = m[2];
-
-  info.reports = Math.max((text.match(/\bCFSR\b\s*[:=]/gi) || []).length, (text.match(/ZEPHYR FATAL ERROR/gi) || []).length);
   info.source = sawText || info.zephyr ? 'Zephyr log' : 'register values';
   return { regs, info };
+}
+
+// Used by the home page to recognise a crash log
+export function looksLikeFault(text) {
+  if (OTHER_CPU.test(text) || /\*{5}\s*(HARD|MPU|BUS|USAGE|SECURE) FAULT/i.test(text)) return true;
+  const { regs, info } = parseFault(text);
+  return [...STATUS].some(n => n in regs) || !!info.zephyr || info.invalid.some(i => STATUS.has(i.name));
 }
 
 const REGIONS = [
@@ -175,7 +231,9 @@ export function excName(n) {
 
 const V7_EXC_RETURN = [0xfffffff1, 0xfffffff9, 0xfffffffd, 0xffffffe1, 0xffffffe9, 0xffffffed];
 export function decodeExcReturn(v, arch) {
-  if ((v >>> 24) !== 0xff) return { valid: false, text: 'Not an EXC_RETURN value. These start with 0xff.' };
+  // Armv7-M defines six values. Armv8-M fixes bits 31:7 to 1 and bit 1 to 0.
+  const v7 = V7_EXC_RETURN.includes(v >>> 0), v8 = ((v & 0xffffff82) >>> 0) === 0xffffff80 && ((v & 8) || !(v & 4));
+  if (!(arch === 'v7' ? v7 : v8 || v7)) return { valid: false, text: 'not a valid EXC_RETURN value for this core, so nothing is read from it' };
   const thread = !!(v & 8), psp = !!(v & 4), fp = !(v & 16);
   const parts = [`${thread ? 'thread' : 'handler'} code was interrupted`, `registers were saved on ${psp ? 'PSP' : 'MSP'}`,
     fp ? 'the frame includes floating-point registers' : 'the frame has no floating-point registers'];
@@ -198,18 +256,22 @@ export function describeAddress(a) {
 }
 
 export function decodeFault(input, opts = {}) {
-  const { regs, info } = parseFault(input);
+  const { regs, info } = parseFault(input, opts.report);
   if (OTHER_CPU.test(input) && !/\bCFSR\b/i.test(input)) return { ok: false, regs, info, message: 'This looks like a crash log from another CPU type, such as ESP32, RISC-V or Cortex-A. This tool decodes only Arm Cortex-M faults.' };
   const has = r => r in regs;
   const known = has('CFSR') || has('HFSR') || has('SFSR') || info.zephyr;
-  if (!known) return { ok: false, regs, info, message: Object.keys(regs).length
+  const misfits = info.invalid.map(i => `${i.name} is ${i.raw}, but the register has only ${i.bits} bits. This value is ignored.`);
+  if (!known) return { ok: false, regs, info, message: misfits.length ? misfits.join(' ') : Object.keys(regs).length
     ? 'Found CPU registers but no CFSR or HFSR. Add those two: they hold the reason for the fault.'
     : 'No fault registers found. Paste a log that contains CFSR, or a Zephyr fatal error.' };
 
   const cfsr = regs.CFSR || 0, hfsr = regs.HFSR || 0, sfsr = regs.SFSR || 0;
   let arch = opts.arch || 'auto';
   if (arch === 'auto') arch = (cfsr & C.STKOF) || has('SFSR') ? 'v8' : 'unknown';
-  const on = n => (cfsr & C[n]) !== 0;
+  // STKOF does not exist on Armv7-M, so there it proves nothing
+  const noStkof = arch === 'v7' && (cfsr & C.STKOF) !== 0;
+  const on = n => (cfsr & C[n]) !== 0 && !(n === 'STKOF' && noStkof);
+  const where = (reg, valid, name) => (valid ? `${name} is set, so ${reg} holds the address, but ${reg} is not in this log. Add it to see which address it was.` : `${name} is 0, so the address is not known.`);
   const causes = [];
   const add = (key, title, why, checks) => causes.push({ key, title, why, checks });
 
@@ -239,8 +301,12 @@ export function decodeFault(input, opts = {}) {
     ['Enable the FPU before the first float: SCB->CPACR |= (0xFu << 20); __DSB(); __ISB();', 'If the chip has no FPU, build with -mfloat-abi=soft.', 'Check that startup code or a bootloader does not run float code earlier.']);
   if (on('INVSTATE')) {
     const nullCall = pcKnown && (pc & ~1) === 0;
-    add('INVSTATE', nullCall ? 'Call through a NULL function pointer' : 'Jump to an address without the Thumb bit',
-      nullCall ? 'The PC is 0 and the CPU was not in Thumb state. The code called a function pointer that was never set.'
+    const thumb = has('XPSR') && !frameLost && !info.gdbRegs ? (regs.XPSR & 0x01000000) !== 0 : null;
+    if (thumb === true) add('INVSTATE', 'Invalid CPU state',
+      'CFSR says that the CPU was in an invalid state, usually with the Thumb bit clear. But the saved xPSR has the Thumb bit set, so the two do not agree. The values may come from different moments, or the saved registers may be damaged.',
+      ['Check that CFSR and xPSR were read in the same crash.', nullCall ? 'The PC is 0, so a call through a NULL function pointer is possible. Look up LR to find the caller.' : 'Look up PC and LR to see what was running.', 'Check code that changes xPSR or the saved stack frame, such as a context switch.']);
+    else add('INVSTATE', nullCall ? 'Probably a call through a NULL function pointer' : 'Jump to an address without the Thumb bit',
+      nullCall ? `The PC is 0${thumb === false ? ' and the saved Thumb bit is clear' : ''}. This usually happens when the code calls a function pointer that was never set. A return address overwritten with 0 looks the same.`
         : 'Cortex-M code addresses must have bit 0 set when used in a jump. The CPU jumped to an even address, which usually means a bad function pointer or a corrupted return address.',
       [nullCall ? 'Look up LR: it points just after the call.' : 'Look up LR first: the caller is often there.', 'Check callback and handler pointers that may not be initialised.', 'If a bootloader jumps to an app, check that it loads the reset vector from the right address.', 'If LR also looks wrong, suspect a stack buffer overflow.']);
   }
@@ -251,13 +317,13 @@ export function decodeFault(input, opts = {}) {
     'An interrupt handler tried to return with a bad EXC_RETURN value. The saved LR was probably overwritten.',
     ['Check for a buffer overflow in the interrupt handler that was running.', 'Check hand-written assembly and context-switch code.', 'Check that the interrupt stack is large enough.']);
   if (on('DACCVIOL')) add('DACCVIOL', 'Memory access blocked by the MPU',
-    (mmAddr !== null ? `The code read or wrote ${hex(mmAddr)}. ${describeAddress(mmAddr)}` : 'The code read or wrote memory that the MPU does not allow it to use. MMFAR is not valid, so the address is unknown.'),
+    (mmAddr !== null ? `The code read or wrote ${hex(mmAddr)}. ${describeAddress(mmAddr)}` : `The code read or wrote memory that the MPU does not allow it to use. ${where('MMFAR', on('MMARVALID'), 'MMARVALID')}`),
     ['Look up the PC to find the access.', 'Check for a NULL or stale pointer.', 'In an RTOS with stack guards, this can also be a stack overflow into the guard region.', 'Check whether the task has permission for that region.']);
   if (on('IACCVIOL')) add('IACCVIOL', 'Jump into memory that cannot run code',
     'The CPU tried to run code from a region marked execute-never. Peripheral and system addresses are always execute-never, even with the MPU off.' + (pcKnown ? ` The PC is ${hex(pc)}. ${describeAddress(pc)}` : ''),
     ['Look up LR: the bad call is often just before it.', 'Check function pointers and return addresses for corruption.', 'If you run code from RAM on purpose, check the MPU region attributes.']);
   if (on('PRECISERR')) add('PRECISERR', 'Access to an invalid address',
-    (bfAddr !== null ? `The code read or wrote ${hex(bfAddr)} and the bus returned an error. ${describeAddress(bfAddr)}` : 'A read or write returned a bus error. BFAR is not valid, so the address is unknown.'),
+    (bfAddr !== null ? `The code read or wrote ${hex(bfAddr)} and the bus returned an error. ${describeAddress(bfAddr)}` : `A read or write returned a bus error. ${where('BFAR', on('BFARVALID'), 'BFARVALID')}`),
     ['Look up the PC: it points to the instruction that failed.', 'If the address is a peripheral, check that its clock and power are on. Some chips return a bus error when they are off.', 'If the address is not in the datasheet memory map, the pointer is corrupted.']);
   if (on('IMPRECISERR')) add('IMPRECISERR', 'Bus error from an earlier write',
     'A buffered write failed after the CPU had already moved on. The PC is close to the cause, but it is not the exact instruction.',
@@ -289,27 +355,39 @@ export function decodeFault(input, opts = {}) {
     else if (z && z.code === 1) add('SPURIOUS', 'Interrupt with no handler', 'An interrupt fired that nothing had registered for.', ['Check IRQ_CONNECT() for the IRQ number in the log.', 'Check that a peripheral interrupt is not enabled too early.']);
     else if (hfsr & H.FORCED) add('FORCEDONLY', 'Escalated fault with no reason recorded', 'HFSR says another exception was escalated, but CFSR is 0 or missing from the log.', has('CFSR') ? ['An SVC call from a handler of the same or higher priority, or with interrupts masked, can cause this.', 'Check that nothing clears CFSR before it is printed.', 'On a chip with TrustZone, read SFSR too.'] : ['Add CFSR to your log. It holds the actual reason.']);
     else if (z) add('ZOTHER', `Zephyr fatal error ${z.code}`, `Zephyr reported "${z.reason}". The log has no fault details to decode.`, ['Turn on CONFIG_EXCEPTION_DEBUG to print them.', 'Look up the PC and LR.']);
-    else add('NONE', 'No fault is recorded', 'All fault bits are 0.', ['Something may have cleared the registers before they were printed.', 'If the core is a Cortex-M0, M0+ or M23, these registers do not exist and read as 0.', 'You may be in a default handler for an ordinary interrupt. Check IPSR.']);
+    else if (noStkof) add('MISMATCH', 'CFSR does not fit the selected core', 'Bit 20 (STKOF) is set. It exists only on Armv8-M cores such as Cortex-M33, but a Cortex-M3, M4 or M7 is selected.', ['Check which core your chip has.', 'Check that the CFSR value was copied correctly.']);
+    else {
+      const unknown = [...(cfsr & ~mask(CFSR) ? ['CFSR'] : []), ...(hfsr & ~mask(HFSR) ? ['HFSR'] : []), ...(sfsr & ~mask(SFSR) ? ['SFSR'] : [])];
+      const flags = [...(on('MMARVALID') ? ['MMARVALID'] : []), ...(on('BFARVALID') ? ['BFARVALID'] : []), ...(sfsr & S.SFARVALID ? ['SFARVALID'] : [])];
+      const given = ['CFSR', 'HFSR', 'SFSR'].filter(has);
+      if (flags.length) add('FLAGONLY', 'No cause is recorded, only an address flag', `${flags.join(' and ')} is set. It says that an address register holds a value, but no bit says what kind of fault it was.${mmAddr !== null ? ` MMFAR is ${hex(mmAddr)}.` : ''}${bfAddr !== null ? ` BFAR is ${hex(bfAddr)}.` : ''}`, ['Check that the whole CFSR value was copied.', 'Check that nothing clears part of CFSR before it is printed.']);
+      else if (unknown.length) add('UNKNOWNBITS', 'Only reserved bits are set', `${unknown.join(' and ')} is not 0, but the bits that are set have no meaning on Cortex-M.`, ['Check that the value was copied correctly, and that it is the right register.']);
+      else if (!has('CFSR')) add('NONE', 'No cause in these registers', `${given.join(' and ')} is 0, and CFSR is not in the log. CFSR holds the reason for most faults.`, ['Add CFSR (0xE000ED28) to your log.']);
+      else add('NONE', 'No fault is recorded', `${given.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${given.length > 1 ? 'are' : 'is'} 0.`, ['Something may have cleared the registers before they were printed.', 'If the core is a Cortex-M0, M0+ or M23, these registers do not exist and read as 0.', 'You may be in a default handler for an ordinary interrupt. Check IPSR.']);
+    }
   }
+  for (const c of causes) c.level = ['NONE', 'FLAGONLY', 'UNKNOWNBITS', 'MISMATCH'].includes(c.key) ? 'info' : 'bad';
 
-  const notes = [];
+  const notes = [...misfits];
+  for (const n of info.conflicts) notes.push(`${n} appears with different values in the same report, so it is not used.`);
   if (zstack && causes.length > 1) notes.push('The other entries are how the CPU noticed the overflow. Fix the stack first.');
   else if (causes.length > 1 && has('CFSR')) notes.push('More than one reason is set. CFSR bits stay set until software clears them, so one may be left over from an earlier fault.');
   if (hfsr & H.FORCED) notes.push('It arrived as a HardFault because the specific fault handler was off, or could not run at that priority. That is normal and not a second problem.');
-  if (info.reports > 1) notes.push(`This log has ${info.reports} reports. Only the first is decoded, because later ones are often a result of it.`);
+  if (info.reports > 1) notes.push(`This log has ${info.reports} reports. This is report ${info.report + 1}, decoded on its own.${info.report === 0 ? ' Start with the first, because later crashes are often a result of it.' : ''}`);
   if (info.gdbRegs) notes.push('The CPU registers look like GDB output. If you stopped inside the fault handler, PC and LR belong to the handler. Read the saved ones from the stack frame instead.');
   if (frameLost && (has('PC') || has('LR'))) notes.push('PC and LR are not used here, because the CPU could not save them correctly.');
   if (on('IACCVIOL') && !on('DACCVIOL') && has('MMFAR') && !on('MMARVALID')) notes.push('MMFAR is not valid for this fault, so its value is ignored.');
   else if (has('BFAR') && !on('BFARVALID') && regs.BFAR !== 0) notes.push('BFARVALID is 0, so the BFAR value is left over and is ignored.');
   else if (has('MMFAR') && !on('MMARVALID') && regs.MMFAR !== 0) notes.push('MMARVALID is 0, so the MMFAR value is left over and is ignored.');
-  if (arch === 'v7' && on('STKOF')) notes.push('STKOF exists only on Armv8-M. Check the core selection, or the CFSR value.');
+  if (noStkof && !causes.some(c => c.key === 'MISMATCH')) notes.push('Bit 20 (STKOF) exists only on Armv8-M, so it is ignored for the selected core. Check the core selection, or the CFSR value.');
+  if (cfsr & ~mask(CFSR) && !causes.some(c => c.key === 'UNKNOWNBITS')) notes.push('CFSR also has reserved bits set. Check that the value was copied correctly.');
 
   const context = [];
   if (info.thread) context.push(['Zephyr thread', info.thread]);
   if (has('XPSR') && !frameLost && !info.gdbRegs) context.push(['Running code', excName(regs.XPSR & 0x1ff)]);
   if (has('EXC_RETURN')) context.push(['EXC_RETURN', `${hex(regs.EXC_RETURN)}: ${decodeExcReturn(regs.EXC_RETURN, arch).text}`]);
   if (pcKnown) context.push(['PC', `${hex(pc)}, ${region(pc)}`]);
-  if (has('LR') && !frameLost && !info.gdbRegs) context.push(['LR', (lr >>> 24) === 0xff ? `${hex(lr)}: an EXC_RETURN value, so an interrupt handler was running` : `${hex(lr)}, ${region(lr)}`]);
+  if (has('LR') && !frameLost && !info.gdbRegs) context.push(['LR', (lr >>> 24) !== 0xff ? `${hex(lr)}, ${region(lr)}` : decodeExcReturn(lr, arch).valid ? `${hex(lr)}: an EXC_RETURN value, so an interrupt handler was running` : `${hex(lr)}: not a code address and not a valid EXC_RETURN value, so LR is probably damaged`]);
 
   // LR is the return address, so step back into the call itself.
   const lookups = [];

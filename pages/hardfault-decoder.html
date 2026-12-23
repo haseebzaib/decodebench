@@ -24,7 +24,7 @@ nav: HardFault
 <p>When code on a Cortex-M chip does something illegal, such as calling a function pointer that was never set, the chip stops and jumps to <code>HardFault_Handler</code>. It stores the reason as hex numbers in its fault registers. This page turns those numbers into an answer.</p>
 <div class="pair"><p>You paste</p><pre>CFSR: 0x00020000
 PC:   0x00000000
-LR:   0x0800051b</pre><p>You get</p><strong>Call through a NULL function pointer</strong></div>
+LR:   0x0800051b</pre><p>You get</p><strong>Probably a call through a NULL function pointer</strong></div>
 <p>You also get a list of things to check, and a command that finds the line in your source code.</p>
 <h3>How to use it</h3>
 <ol><li>Copy the crash output from your serial terminal, or the fault registers from your debugger.</li><li>Paste it into the box.</li><li>Read the cause, then run the command to find the line.</li></ol>

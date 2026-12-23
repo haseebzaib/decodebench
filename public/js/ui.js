@@ -16,6 +16,8 @@ export function copyButton(label, getText) {
   b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(getText()); b.textContent = 'Copied'; } catch { b.textContent = 'Copying is blocked. Select the text instead.'; } setTimeout(() => { b.textContent = label; }, 1800); });
   return b;
 }
+// One argument for a shell. Double quotes also work in cmd.exe and PowerShell.
+export const quote = a => (/^[\w@%+=:,./-]+$/.test(a) ? a : /["$`!\\]$|["$`!]/.test(a) ? `'${a.replace(/'/g, "'\\''")}'` : `"${a}"`);
 export function handOff(key) { try { const v = sessionStorage.getItem(key); if (v) sessionStorage.removeItem(key); return v; } catch { return null; } }
 // Input box, examples, files, and the browser's Back button.
 // A page has a start view and a result view. Opening an example or pasting text adds one
@@ -43,9 +45,12 @@ export function setup({ samples = {}, onChange, binary, key }) {
   document.querySelectorAll('.reset').forEach(b => b.addEventListener('click', reset));
   const load = async file => {
     if (!file) return;
-    if (file.size > 5e6) { out.replaceChildren(h('p', { class: 'err' }, 'This file is larger than 5 MB. Paste only the part you need.')); return; }
+    // Never leave the result of the previous input next to a file that was not read
+    const refuse = why => { clearTimeout(timer); bytes = null; box.value = ''; bar.hidden = false; $('#bar-title').textContent = file.name; onChange(null); out.replaceChildren(h('p', { class: 'err' }, why)); };
+    if (file.size > 5e6) { refuse('This file is larger than 5 MB. Paste only the part you need.'); return; }
     const data = new Uint8Array(await file.arrayBuffer());
     if (binary && data[0] === 48) { bytes = data; box.value = `(${file.name}, ${data.length} bytes, binary)`; } else { bytes = null; box.value = new TextDecoder().decode(data); }
+    if (!bytes && !box.value.trim()) { refuse('This file is empty.'); return; }
     typed();
   };
   $('#file')?.addEventListener('change', e => { load(e.target.files[0]); e.target.value = ''; });

@@ -171,7 +171,7 @@ const DECODE = {
   '2.16.840.1.113730.1.1': v => [flags(v, ['SSL client', 'SSL server', 'S/MIME', 'object signing', 'reserved', 'SSL CA', 'S/MIME CA', 'object signing CA']).join(', ')],
   '1.3.6.1.4.1.311.21.7': v => [`template ${named(oid(v.kids[0]))}`, v.kids[1] && `version ${intText(v.kids[1])}${v.kids[2] ? '.' + intText(v.kids[2]) : ''}`],
   '2.5.29.20': v => [intText(v)], '2.5.29.27': v => [`changes since CRL ${intText(v)}`], '2.5.29.21': v => [REASON[small(v)] || `reason ${small(v)}`], '2.5.29.24': v => [iso(time(v))],
-  '2.5.29.28': v => v.kids.map(k => { const w = { 160: 'distribution point', 129: 'only user certificates', 130: 'only CA certificates', 131: 'only some reasons', 132: 'indirect CRL', 133: 'only attribute certificates' }[k.tag] || `field ${k.tag & 31}`; return k.tag === 160 && k.kids[0] && k.kids[0].tag === 160 ? `${w}: ${names(k.kids[0]).join(', ')}` : w; }),
+  '2.5.29.28': (v, x) => (x.scope = v.kids.filter(k => k.tag !== 160 && k.tag !== 131 && content(k)[0]).map(k => k.tag), v.kids).map(k => { const w = { 160: 'distribution point', 129: 'only user certificates', 130: 'only CA certificates', 131: 'only some reasons', 132: 'indirect CRL', 133: 'only attribute certificates' }[k.tag] || `field ${k.tag & 31}`; return k.tag === 160 && k.kids[0] && k.kids[0].tag === 160 ? `${w}: ${names(k.kids[0]).join(', ')}` : w; }),
 };
 const KNOWN_CRITICAL = ['2.5.29.14', '2.5.29.15', '2.5.29.17', '2.5.29.19', '2.5.29.30', '2.5.29.32', '2.5.29.33', '2.5.29.36', '2.5.29.37', '2.5.29.54'];
 function extensions(seq) {
@@ -201,7 +201,7 @@ function certificate(der) {
   const t = c.kids[0].kids; let i = 0, version = 1;
   if (t[0].tag === 160) { version = small(t[0].kids[0]) + 1; i = 1; }
   const serial = content(t[i]);
-  const o = { kind: 'cert', der, version, serial: toHex(serial.length > 1 && serial[0] === 0 ? serial.subarray(1) : serial, ':'), serialLength: serial.length, serialNegative: (serial[0] & 128) !== 0,
+  const o = { kind: 'cert', der, version, serial: toHex(serial.length > 1 && serial[0] === 0 ? serial.subarray(1) : serial, ':'), serialLength: serial.length, serialNegative: (serial[0] & 128) !== 0, serialZero: serial.every(x => x === 0),
     serialRaw: serial, forms: [TAGS[t[i + 3].kids[0].tag], TAGS[t[i + 3].kids[1].tag]], innerAlg: whole(t[i + 1]), issuer: name(t[i + 2]), notBefore: time(t[i + 3].kids[0]), notAfter: time(t[i + 3].kids[1]), subject: name(t[i + 4]), key: spki(t[i + 5]), sigAlg: sigAlg(c.kids[1]), sig: bitString(c.kids[2]).bytes, tbs: whole(c.kids[0]), ext: { list: [], unknownCritical: [] } };
   const e = t.slice(i + 6).find(k => k.tag === 163); if (e) o.ext = extensions(e.kids[0]);
   o.selfIssued = same(o.issuer.der, o.subject.der); return o;
@@ -219,7 +219,8 @@ function crl(der) {
   const t = c.kids[0].kids; let i = 0, version = 1; if (t[0].tag === 2) { version = small(t[0]) + 1; i = 1; }
   const o = { kind: 'crl', der, version, innerAlg: whole(t[i]), issuer: name(t[i + 1]), thisUpdate: time(t[i + 2]), nextUpdate: null, revoked: [], sigAlg: sigAlg(c.kids[1]), sig: bitString(c.kids[2]).bytes, tbs: whole(c.kids[0]), ext: { list: [], unknownCritical: [], duplicates: [] } };
   i += 3; if (t[i] && (t[i].tag === 23 || t[i].tag === 24)) o.nextUpdate = time(t[i++]);
-  if (t[i] && t[i].tag === 48) for (const r of t[i++].kids) { const x = r.kids[2] ? extensions(r.kids[2]) : null; o.revoked.push({ serial: serialHex(content(r.kids[0])), date: time(r.kids[1]), reason: x ? (x.list.find(e => e.oid === '2.5.29.21') || {}).text : undefined }); }
+  let other = false; // in an indirect CRL, an entry keeps the issuer named by the entry before it
+  if (t[i] && t[i].tag === 48) for (const r of t[i++].kids) { const x = r.kids[2] ? extensions(r.kids[2]) : null; o.revoked.push({ serial: serialHex(content(r.kids[0])), date: time(r.kids[1]), reason: x ? (x.list.find(e => e.oid === '2.5.29.21') || {}).text : undefined, otherIssuer: (other ||= !!x && x.list.some(e => e.oid === '2.5.29.29')), unknown: x ? x.list.filter(e => e.critical && !['2.5.29.21', '2.5.29.24', '2.5.29.29'].includes(e.oid)).map(e => e.name) : [] }); }
   if (t[i] && t[i].tag === 160) o.ext = extensions(t[i].kids[0]);
   return o;
 }
@@ -382,7 +383,8 @@ export async function analyse(input, opts = {}) {
     if (c.sigOk === false) add('bad', 'Signature does not match', `${who} names an issuer that is pasted here, but that issuer's key did not sign it. The CA was probably re-created with the same name.`, c);
     if (!c.selfSigned && /MD5|MD2|SHA-1$/.test(c.sigAlg.name)) add('bad', 'Outdated signature', `${who} is signed using ${c.sigAlg.name}. Current TLS libraries reject it.`, c);
     if (c.key.type === 'RSA' && c.key.bits < 2048) add('bad', 'RSA key too short', `${who} has a ${c.key.bits} bit key. Use at least 2048 bits, or EC P-256.`, c);
-    if (c.serialLength > 20 || c.serialNegative) add('warn', 'Serial number breaks the standard', `RFC 5280 allows positive serial numbers of up to 20 bytes. Some TLS libraries reject others.`, c);
+    if (c.serialLength > 20 || c.serialNegative || c.serialZero) add('warn', 'Serial number breaks the standard', `The serial number of ${who} is ${c.serialZero ? 'zero' : c.serialNegative ? 'negative' : `${c.serialLength} bytes long`}. RFC 5280 requires a positive number of up to 20 bytes. Some TLS libraries reject others.`, c);
+    for (const e of c.ext.list) if (e.error && DECODE[e.oid]) add('warn', 'An extension could not be read', `"${e.name}" in ${who} is damaged (${e.error}). Checks that need it were skipped.`, c);
     if (!same(c.innerAlg, c.sigAlg.der)) add('bad', 'Signature algorithm fields differ', `The two algorithm fields in ${who} must be identical.`, c);
     if (c.ext.unknownCritical.length) add('warn', 'Unusual critical extension', `${who} marks ${c.ext.unknownCritical.join(', ')} as critical. A TLS library that does not know it must reject the certificate.`, c);
     if (signs(items.indexOf(c))) {
@@ -405,11 +407,29 @@ export async function analyse(input, opts = {}) {
     if (up && c.notAfter > up.notAfter) add('info', 'Outlives its issuer', `"${label(c)}" ends on ${date(c.notAfter)}, but its issuer ends on ${date(up.notAfter)}. It stops working with the issuer.`, c);
   }
   for (const l of crls) {
-    const by = certs.filter(c => same(c.subject.der, l.issuer.der)); l.sigOk = null; for (const c of by) { const ok = await verify(l, c.key); if (ok !== null) l.sigOk = l.sigOk || ok; }
-    if (l.sigOk === true) add('good', 'CRL signature is valid', `The list from "${l.issuer.cn || l.issuer.text}" was signed by its CA.`, l); else if (l.sigOk === false) add('bad', 'CRL signature is not valid', `The CA pasted here did not sign the list from "${l.issuer.cn || l.issuer.text}".`, l);
+    const by = certs.filter(c => same(c.subject.der, l.issuer.der)), who = `the list from "${l.issuer.cn || l.issuer.text}"`; l.sigOk = null; l.signer = null;
+    for (const c of by) { const ok = await verify(l, c.key); if (ok) { l.sigOk = true; l.signer = c; break; } if (ok === false && l.sigOk === null) l.sigOk = false; }
+    const mayNot = l.signer && l.signer.ext.ku && !l.signer.ext.ku.includes('CRL signing');
+    if (l.sigOk === true) add('good', 'CRL signature is valid', `The CA pasted here signed ${who}.`, l); else if (l.sigOk === false) add('bad', 'CRL signature is not valid', `The CA pasted here did not sign ${who}, or the list was changed.`, l);
+    if (mayNot) add('bad', 'CA may not sign revocation lists', `The key usage of "${label(l.signer)}" does not include CRL signing.`, l.signer);
+    if (now < l.thisUpdate) add('warn', 'CRL is newer than the checked date', `It was issued at ${iso(l.thisUpdate)}. It cannot show what was revoked on ${date(now)}.`, l);
     if (l.nextUpdate && now > l.nextUpdate) add('warn', 'CRL is out of date', `A newer list was due on ${date(l.nextUpdate)}.`, l);
     if (!by.length) add('info', 'CRL decoded', `It lists ${l.revoked.length} revoked ${l.revoked.length === 1 ? 'certificate' : 'certificates'}. Paste the CA certificate to check its signature.`, l);
-    for (const c of certs) if (same(c.issuer.der, l.issuer.der)) { const hit = l.revoked.find(r => r.serial === c.serial); if (hit) add('bad', 'Certificate is revoked', `"${label(c)}" was revoked on ${date(hit.date)}${hit.reason ? ` (${hit.reason})` : ''}.`, c); }
+    for (const c of certs) {
+      if (!same(c.issuer.der, l.issuer.der)) continue;
+      const hit = l.revoked.find(r => r.serial === c.serial && !r.otherIssuer); if (!hit || hit.reason === 'remove from CRL') continue;
+      // RFC 5280, 6.3.3: say "revoked" only if the list is proven, applies to this certificate, and covers this date
+      const isCa = !!(c.ext.basic && c.ext.basic.ca), scope = l.ext.scope || [], unknown = [...l.ext.list.filter(e => e.critical && !['2.5.29.20', '2.5.29.27', '2.5.29.28', '2.5.29.35'].includes(e.oid)).map(e => e.name), ...hit.unknown];
+      const doubt = l.sigOk === null ? 'the signature of the list was not checked. Paste the CA certificate that signed it' : l.sigOk === false ? 'the signature of the list is not valid' : mayNot ? 'the CA is not allowed to sign revocation lists'
+        : c.sigOk !== true ? 'it is not proven that this CA issued the certificate' : items[c.issuerIndex].key.id !== l.signer.key.id ? 'the list was signed with another key than the certificate'
+        : unknown.length ? `the list has a critical extension that this tool does not know (${unknown.join(', ')})` : (scope.includes(129) && isCa) || (scope.includes(130) && !isCa) || scope.includes(133) ? 'the list does not cover this type of certificate'
+        : now < l.thisUpdate ? `the list was issued at ${iso(l.thisUpdate)}, after the checked date` : now < hit.date ? `the entry starts at ${iso(hit.date)}, after the checked date` : null;
+      const entry = `The serial number of "${label(c)}" is on this list, dated ${iso(hit.date)}${hit.reason ? ` (${hit.reason})` : ''}.`;
+      if (doubt) add('warn', 'Revocation status is not known', `${entry} But ${doubt}.`, c);
+      else if (hit.reason === 'certificate hold') add('bad', 'Certificate is on hold', `${entry} A hold can be lifted again.`, c);
+      else if (l.nextUpdate && now > l.nextUpdate) add('bad', 'Listed as revoked, but the list is out of date', `${entry} A revocation is normally permanent. Get the current list to be sure.`, c);
+      else add('bad', 'Certificate is revoked', `"${label(c)}" was revoked on ${date(hit.date)}${hit.reason ? ` (${hit.reason})` : ''}.`, c);
+    }
   }
   chain.forEach((c, i) => { // pathLen counts the non-self-issued CAs between this CA and the leaf
     if (i > 0 && c.ext.basic && c.ext.basic.path !== null) { const below = chain.slice(1, i).filter(x => !x.selfIssued).length; if (below > c.ext.basic.path) add('bad', 'Too many CAs in the chain', `"${label(c)}" allows ${c.ext.basic.path} CA below it, but the chain has ${below}.`, c); }
@@ -440,7 +460,8 @@ export async function analyse(input, opts = {}) {
     if (sigs.size) add('info', 'What a TLS library needs for this chain', `To check signatures: ${[...sigs].join(', ')}. For the ${role === 'server' ? 'server' : 'device'} key: ${leaf.key.label}. The largest certificate is ${size} bytes as DER, and all ${chain.length} together are ${chain.reduce((a, c) => a + c.der.length, 0)} bytes.`, null);
   }
   if (certs.some(c => c.after2038)) add('info', 'Valid past January 2038', 'Firmware that stores time in a signed 32-bit time_t cannot represent this end date.', null);
-  const rank = { bad: 0, warn: 1, good: 2, info: 3 }; findings.sort((a, b) => rank[a.level] - rank[b.level]);
+  if (errors.length && items.length) findings.push({ level: 'warn', first: true, title: 'Only part of the input was read', text: `${errors.length} ${errors.length === 1 ? 'problem' : 'problems'} while reading the input. The results below cover only the ${items.length} ${items.length === 1 ? 'item' : 'items'} that could be read.`, item: null });
+  const rank = { bad: 0, warn: 1, good: 2, info: 3 }; findings.sort((a, b) => (b.first === true) - (a.first === true) || rank[a.level] - rank[b.level]);
   return { items, errors, findings, chain: chain.map(c => items.indexOf(c)), leaf: leaf ? items.indexOf(leaf) : null, now, role };
 }
 
@@ -450,8 +471,14 @@ export function toPem(item) {
   let s = ''; for (const b of item.der) s += String.fromCharCode(b);
   return `-----BEGIN ${label}-----\n${btoa(s).match(/.{1,64}/g).join('\n')}\n-----END ${label}-----\n`;
 }
+// Words that cannot name a variable in C or C++, and macros that some compilers and headers define
+const RESERVED = new Set(('auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while '
+  + 'alignas alignof bool constexpr false nullptr static_assert thread_local true typeof typeof_unqual asm fortran and and_eq bitand bitor catch char8_t char16_t char32_t class co_await co_return co_yield compl concept consteval constinit const_cast '
+  + 'decltype delete dynamic_cast explicit export friend mutable namespace new noexcept not not_eq operator or or_eq private protected public reinterpret_cast requires static_cast template this throw try typeid typename using virtual wchar_t xor xor_eq '
+  + 'main errno NULL linux unix').split(' '));
+export function cName(name) { const id = (name || 'device_cert').replace(/[^A-Za-z0-9_]/g, '_').replace(/^(\d)/, '_$1'); return RESERVED.has(id) || /^(_[A-Z_]|_+$)/.test(id) ? `cert_${id.replace(/^_+/, '') || 'data'}` : id; }
 export function toC(list, varName, format) {
-  const id = (varName || 'device_cert').replace(/[^A-Za-z0-9_]/g, '_').replace(/^(\d)/, '_$1');
+  const id = cName(varName);
   if (format === 'der') return list.map((it, i) => { const v = list.length > 1 ? `${id}_${i + 1}` : id; const rows = []; for (let p = 0; p < it.der.length; p += 12) rows.push('    ' + Array.from(it.der.subarray(p, p + 12), b => '0x' + b.toString(16).padStart(2, '0')).join(', ')); return `/* DER, ${it.der.length} bytes */\nconst unsigned char ${v}[] = {\n${rows.join(',\n')}\n};\nconst unsigned int ${v}_len = sizeof(${v});\n`; }).join('\n');
   const lines = list.map(toPem).join('').trimEnd().split('\n');
   return `/* PEM. sizeof(${id}) includes the final NUL, which mbedTLS needs. */\nconst char ${id}[] =\n${lines.map(l => `    "${l}\\n"`).join('\n')};\n`;

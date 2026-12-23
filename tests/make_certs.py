@@ -59,6 +59,21 @@ f['bundle'] = pkcs7.serialize_certificates([root, inter], S.Encoding.PEM).decode
 from cryptography.hazmat.primitives.serialization import pkcs12
 (out / 'keystore.p12').write_bytes(pkcs12.serialize_key_and_certificates(b'x', dk, dev, [inter], S.BestAvailableEncryption(b'x')))
 f['ec_key_enc'] = pem(mk('x', dk, 'Root', rk, False, ku=['digital_signature', 'key_encipherment']))
+def crl_case(ca_key, ca_cert, dev_cert, serial=0x1234, idp=None, critical=None, reason=x509.ReasonFlags.key_compromise, issuer=None):
+    b = x509.CertificateRevocationListBuilder().issuer_name(nm('Root')).last_update(T(2026)).next_update(T(2027))
+    e = x509.RevokedCertificateBuilder().serial_number(serial).revocation_date(T(2026)).add_extension(x509.CRLReason(reason), False)
+    if issuer: e = e.add_extension(x509.CertificateIssuer([x509.DirectoryName(nm(issuer))]), True)
+    b = b.add_revoked_certificate(e.build())
+    if idp: b = b.add_extension(x509.IssuingDistributionPoint(None, None, idp == 'user', idp == 'ca', None, issuer is not None, False), True)
+    if critical: b = b.add_extension(x509.UnrecognizedExtension(x509.ObjectIdentifier('1.2.3.4'), b'\x05\x00'), True)
+    return pem(dev_cert) + pem(ca_cert) + b.sign(ca_key, hashes.SHA256()).public_bytes(S.Encoding.PEM).decode()
+f['crl_ca_only'] = crl_case(rk, root, leaf, idp='ca')
+f['crl_scope_ok'] = crl_case(rk, root, leaf, idp='user')
+f['crl_unknown_critical'] = crl_case(rk, root, leaf, critical=True)
+f['crl_other_issuer'] = crl_case(rk, root, leaf, idp='user', issuer='Somebody else')
+f['crl_hold'] = crl_case(rk, root, leaf, reason=x509.ReasonFlags.certificate_hold)
+nr = mk('Root', rk, 'Root', rk, True, 1, ku=['key_cert_sign']); f['crl_no_right'] = crl_case(rk, nr, leaf)
+root2 = mk('Root', other, 'Root', other, True, 1, ku=['key_cert_sign', 'crl_sign']); f['crl_same_name'] = crl_case(other, root2, leaf) + pem(root)
 for n, t in f.items(): (out / f'{n}.pem').write_text(t)
 # Reference answers for every certificate, plus the public roots on this system
 allc = [c for t in f.values() if 'BEGIN CERTIFICATE-' in t for c in x509.load_pem_x509_certificates(t.encode())]
