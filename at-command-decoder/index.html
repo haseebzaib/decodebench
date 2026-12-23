@@ -21,19 +21,28 @@
 </div></header>
 <main id="main"><div class="wrap">
 <h1>AT command decoder</h1>
-<p class="lead">Paste a cellular modem log to see whether it connected, why it was rejected, and which power-saving timers the network granted.</p>
+<p class="lead">Find out why your LTE-M or NB-IoT modem does not connect, and what the network allowed it to do.</p>
 <div class="tool">
   <div class="in">
     <label for="input">Modem log</label>
     <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="+CEREG: 5,3,,,,0,15&#10;+CESQ: 99,99,255,255,20,38"></textarea>
-    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" class="reset">Clear</button></div>
     <div class="row"><span>Examples:</span> <button type="button" data-sample="rejected">rejected by network</button> <button type="button" data-sample="psm">PSM and eDRX</button> <button type="button" data-sample="error">SIM error</button></div>
     <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
   </div>
-  <div class="out" id="out" aria-live="polite"><p class="empty">The connection status appears here once you paste a log.</p></div>
+  <div class="out"><div id="bar" hidden><span id="bar-title"></span><button type="button" class="reset">Back to start</button></div><div id="out" aria-live="polite"><div class="intro">
+<h2>What this page does</h2>
+<p>A cellular modem reports its state in short coded lines, such as <code>+CEREG: 5,3,,,,0,15</code>. Each number has a meaning in a 3GPP document. This page looks them up and tells you whether the modem is connected and, if not, why.</p>
+<div class="pair"><p>You paste</p><pre>+CEREG: 5,3,,,,0,15</pre><p>You get</p><strong>Rejected: No Suitable Cells In tracking area</strong></div>
+<p>It also converts signal values to dBm, and the binary PSM and eDRX timers to seconds and hours.</p>
+<h3>How to use it</h3>
+<ol><li>Copy the log of AT commands and replies from your terminal or firmware log. Time stamps and other text can stay in.</li><li>Paste it into the box.</li><li>Read the summary at the top, then the meaning of each line.</li></ol>
+<p>Not sure which commands to send? See <a href="#useful-log">how to get a useful log</a>.</p>
+<p><button type="button" data-sample="rejected" data-name="rejected by network">Show me an example</button></p>
+</div></div></div>
 </div>
 
-<h2>Get a useful log</h2>
+<h2 id="useful-log">Get a useful log</h2>
 <p>Send these before the modem attaches. The first shows error numbers, and the second adds the reject cause and the granted PSM timers to every registration message.</p>
 <pre>AT+CMEE=1
 AT+CEREG=5
@@ -48,6 +57,11 @@ AT+CFUN=1</pre>
 <tr><td>3</td><td>registration denied</td></tr>
 <tr><td>4</td><td>unknown, for example out of coverage</td></tr>
 <tr><td>5</td><td>registered, roaming</td></tr>
+<tr><td>6</td><td>registered for SMS only, home network</td></tr>
+<tr><td>7</td><td>registered for SMS only, roaming</td></tr>
+<tr><td>8</td><td>attached for emergency services only</td></tr>
+<tr><td>9</td><td>registered, voice fallback not preferred, home network</td></tr>
+<tr><td>10</td><td>registered, voice fallback not preferred, roaming</td></tr>
 <tr><td>90</td><td>not registered because of a SIM failure (Nordic)</td></tr>
 </tbody></table></div>
 <p><code>+CEREG: 5,1</code> and <code>+CEREG: 1</code> can mean the same. The reply to <code>AT+CEREG?</code> starts with the reporting mode, so the status is the second number. Messages that the modem sends by itself start with the status.</p>
@@ -107,7 +121,7 @@ AT+CFUN=1</pre>
 <noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
 </div></main>
 <footer><div class="wrap">
-<p>Found a wrong result? <a href="https://github.com/haseebzaib/decodebench/issues">Report it on GitHub</a>.</p>
+<p>Found a wrong result or a missing feature? Email <a href="mailto:hzaib76@gmail.com?subject=DecodeBench">hzaib76@gmail.com</a>.</p>
 <p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
 </div></footer>
 </body>

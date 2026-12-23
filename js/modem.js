@@ -5,6 +5,8 @@
 export const STAT = {
   0: 'not registered, not searching', 1: 'registered, home network', 2: 'not registered, searching',
   3: 'registration denied', 4: 'unknown, for example out of coverage', 5: 'registered, roaming',
+  6: 'registered for SMS only, home network', 7: 'registered for SMS only, roaming', 8: 'attached for emergency services only',
+  9: 'registered, voice fallback not preferred, home network', 10: 'registered, voice fallback not preferred, roaming',
   90: 'not registered because of a SIM failure (Nordic)',
 };
 export const ACT = {
@@ -112,15 +114,15 @@ const EDRX = [5.12, 10.24, 20.48, 40.96, 61.44, 81.92, 102.4, 122.88, 143.36, 16
 export function edrx(bits, act) {
   if (!bin4(bits)) return null;
   let i = parseInt(bits, 2), note = '';
-  if (act === 5) {
+  if (act === 5 || act === 6) {
     if (i === 0 || i === 1) return { seconds: null, text: 'not valid for NB-IoT, treated as if eDRX was not requested' };
     if ([4, 6, 7, 8].includes(i)) { i = 2; note = ' (this code is read as 20.48 s on NB-IoT)'; }
   } else if (act === 4 && i > 13) { i = 13; note = ' (this code is read as 2621.44 s on LTE-M)'; }
   return { seconds: EDRX[i], text: `${EDRX[i]} s${note}` };
 }
 export function ptw(bits, act) {
-  if (!bin4(bits) || (act !== 4 && act !== 5)) return null;
-  const s = +((parseInt(bits, 2) + 1) * (act === 5 ? 2.56 : 1.28)).toFixed(2);
+  if (!bin4(bits) || ![4, 5, 6].includes(act)) return null;
+  const s = +((parseInt(bits, 2) + 1) * (act === 4 ? 1.28 : 2.56)).toFixed(2);
   return { seconds: s, text: `${s} s` };
 }
 export function rsrp(i) {
@@ -222,13 +224,15 @@ function response(name, body, row, st) {
       if (name === '+CEREG') {
         let t = p.slice(4);
         if (t.length >= 1 && bin8(t[0].v) && t[0].quoted) t = [{ v: '' }, { v: '' }, ...t]; // some modems leave the cause fields out
-        const ct = num(t[0]), rc = num(t[1]);
+        // Quectel NB-IoT modules (BC66, BC26) add an empty <rac> field before the cause
+        if ((t.length === 3 || t.length === 5) && num(t[0]) === null) t = t.slice(1);
+        const ct = num(t[0]), rc = num(t[1]) || null; // 0 means that there was no reject
         if (rc !== null) cause(rc, ct, r, row);
         const at = timer2(val(t[2])), ta = timer3(val(t[3]));
         if (at) F.push(`Granted active time (T3324): ${at.text}`);
         if (ta) F.push(`Granted periodic TAU (T3412 extended): ${ta.text}`);
         if (at || ta) st.psmGot = { act: at, tau: ta };
-      } else if (name === '+CREG') { const rc = num(p[5]); if (rc !== null) cause(rc, num(p[4]), r, row, true); }
+      } else if (name === '+CREG') { const rc = num(p[5]) || null; if (rc !== null) cause(rc, num(p[4]), r, row, true); }
       st.regs.push(r); return true;
     }
     case '+CPSMS': psms(f, row, st); return F.length > 0;
@@ -236,10 +240,10 @@ function response(name, body, row, st) {
     case '+CEDRXP': case '+CEDRXRDP': {
       const a = num(f[0]); if (a === null) return false;
       if (a === 0) { F.push('This cell is not using eDRX'); st.edrx = null; return true; }
-      F.push(`eDRX for ${a === 4 ? 'LTE-M' : a === 5 ? 'NB-IoT' : `access type ${a}`}`);
+      F.push(`eDRX for ${a === 4 ? 'LTE-M' : a === 5 ? 'NB-IoT' : a === 6 ? 'satellite NB-IoT' : `access type ${a}`}`);
       const q = edrx(val(f[1]), a), g = edrx(val(f[2]), a), w = ptw(val(f[3]), a);
       if (q) F.push(`Requested cycle: ${q.text}`);
-      if (g) F.push(`Granted cycle: ${g.text}`);
+      if (g) F.push(`Granted cycle: ${g.text}`); else if (q) F.push('The network has not granted eDRX');
       if (w) F.push(`Paging time window: ${w.text}`);
       st.edrx = { q, g, w }; return true;
     }
@@ -339,14 +343,15 @@ function summarise(st) {
   const simError = st.cme && [10, 11, 12, 13, 15].includes(st.cme.n) && !(last && (last.stat === 1 || last.stat === 5));
   if (simError && !simBad) add('bad', `SIM problem: ${st.cme.text}`, st.cme.tip || '', ['Fix this first. The modem cannot register without a working SIM.']);
   if (last) {
-    const up = last.stat === 1 || last.stat === 5;
+    const up = [1, 5, 9, 10].includes(last.stat);
     const recovered = up && rejected ? ' It was rejected earlier in this log, so it recovered.' : '';
-    if (up) add('good', `Connected to the network${last.stat === 5 ? ' (roaming)' : ''}`, `The last status is "${STAT[last.stat]}"${last.act !== undefined ? ` over ${ACT[last.act] || last.act}` : ''}.${recovered}`, st.attached === false ? ['The log also shows that packet data is not attached. Check the APN.'] : []);
+    if (up) add('good', `Connected to the network${last.stat === 5 || last.stat === 10 ? ' (roaming)' : ''}`, `The last status is "${STAT[last.stat]}"${last.act !== undefined ? ` over ${ACT[last.act] || last.act}` : ''}.${recovered}`, st.attached === false ? ['The log also shows that packet data is not attached. Check the APN.'] : []);
     else if (rejected && rejected.emm) add('bad', `Rejected: ${rejected.emm[0]} (cause ${rejected.cause})`, rejected.emm[1], [rejected.emm[2]].concat([3, 6, 7, 8].includes(rejected.cause) ? ['After this cause, the modem may stop trying until it is restarted or the SIM is reinserted.'] : []));
     else if (last.stat === 3) add('bad', 'The network rejected the device', 'The log does not say why.', ['Send AT+CEREG=5, then attach again. Many modems then report the reject cause.', 'Check that the SIM is active and that roaming is allowed.']);
     else if (last.stat === 90) add('bad', 'SIM failure', 'The modem could not use the SIM.', ['Check the SIM contacts, power and wiring.']);
     else if (last.stat === 2) add('info', 'Still searching for a network', 'The modem has not found a network it can use yet.', ['A first search can take several minutes, especially on NB-IoT.', 'Check the antenna and the enabled bands.', 'Check that the area has LTE-M or NB-IoT, whichever the modem is set to use.']);
     else if (last.stat === 0) add('info', 'Not registered and not searching', 'The modem is not trying to connect.', ['Check that the radio is on with AT+CFUN?. It should be 1.', 'Check operator selection with AT+COPS?. Use AT+COPS=0 for automatic.']);
+    else if (last.stat >= 6 && last.stat <= 8) add('info', 'Limited service', `The status is "${STAT[last.stat]}". Normal data is not available.`, ['Ask the provider whether the SIM allows LTE data on this network.']);
     else if (last.stat === 4) add('info', 'Registration status unknown', 'The modem is probably out of coverage.', ['Check the signal with AT+CESQ and check the antenna.']);
   }
   if (st.cfun === 0 || st.cfun === 4) add('bad', 'The radio is off', 'The modem is in minimum functionality or flight mode.', ['Send AT+CFUN=1 to turn it on.']);

@@ -17,25 +17,42 @@ export function copyButton(label, getText) {
   return b;
 }
 export function handOff(key) { try { const v = sessionStorage.getItem(key); if (v) sessionStorage.removeItem(key); return v; } catch { return null; } }
-// Input box, example buttons, file loading and drag and drop
+// Input box, examples, files, and the browser's Back button.
+// A page has a start view and a result view. Opening an example or pasting text adds one
+// history entry, so Back always returns to the start view.
 export function setup({ samples = {}, onChange, binary, key }) {
-  const box = $('#input'); let bytes = null, timer;
-  const run = () => onChange(bytes || box.value);
-  box.addEventListener('input', () => { bytes = null; clearTimeout(timer); timer = setTimeout(run, 150); });
-  document.querySelectorAll('[data-sample]').forEach(b => b.addEventListener('click', () => { bytes = null; box.value = samples[b.dataset.sample]; run(); }));
-  $('#clear')?.addEventListener('click', () => { bytes = null; box.value = ''; run(); box.focus(); });
+  const box = $('#input'), out = $('#out'), bar = $('#bar'), start = [...out.childNodes]; let bytes = null, timer, kept = null, pushed = false;
+  const names = {}; document.querySelectorAll('[data-sample]').forEach(b => { names[b.dataset.sample] ??= b.dataset.name || b.textContent.trim(); });
+  const inResult = () => location.hash.length > 1 && (location.hash === '#log' || location.hash.startsWith('#example-'));
+  const run = () => { if (bytes || box.value.trim()) onChange(bytes || box.value); };
+  const showStart = () => { bytes = null; box.value = ''; bar.hidden = true; onChange(null); out.replaceChildren(...start); };
+  const showResult = title => { bar.hidden = false; $('#bar-title').textContent = title; run(); if (matchMedia('(max-width: 959px)').matches) bar.scrollIntoView({ block: 'start' }); };
+  const enter = hash => { if (inResult()) history.replaceState(null, '', hash); else { history.pushState(null, '', hash); pushed = true; } };
+  const example = k => { bytes = null; box.value = samples[k]; showResult(`Example: ${names[k]}`); };
+  const typed = () => { kept = { bytes, text: box.value }; if (location.hash !== '#log') { enter('#log'); showResult('Result'); } else run(); };
+  const reset = () => { if (inResult() && pushed) history.back(); else { history.replaceState(null, '', location.pathname + location.search); showStart(); } };
+  const follow = () => {
+    const k = location.hash.replace('#example-', '');
+    if (location.hash.startsWith('#example-') && samples[k]) example(k);
+    else if (location.hash === '#log' && kept) { bytes = kept.bytes; box.value = kept.text; showResult('Result'); }
+    else { if (location.hash === '#log') history.replaceState(null, '', location.pathname); if (box.value || !bar.hidden) showStart(); }
+  };
+  addEventListener('popstate', () => { clearTimeout(timer); follow(); });
+  box.addEventListener('input', () => { bytes = null; clearTimeout(timer); timer = setTimeout(() => { if (box.value.trim()) typed(); else reset(); }, 150); });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-sample]'); if (b) { enter(`#example-${b.dataset.sample}`); example(b.dataset.sample); } });
+  document.querySelectorAll('.reset').forEach(b => b.addEventListener('click', reset));
   const load = async file => {
     if (!file) return;
-    if (file.size > 5e6) { box.value = ''; bytes = null; onChange('', 'This file is larger than 5 MB. Paste only the part around the fault.'); return; }
+    if (file.size > 5e6) { out.replaceChildren(h('p', { class: 'err' }, 'This file is larger than 5 MB. Paste only the part you need.')); return; }
     const data = new Uint8Array(await file.arrayBuffer());
-    if (binary && data[0] === 48) { bytes = data; box.value = `(${file.name}, ${data.length} bytes of binary DER)`; } else { bytes = null; box.value = new TextDecoder().decode(data); }
-    run();
+    if (binary && data[0] === 48) { bytes = data; box.value = `(${file.name}, ${data.length} bytes, binary)`; } else { bytes = null; box.value = new TextDecoder().decode(data); }
+    typed();
   };
   $('#file')?.addEventListener('change', e => { load(e.target.files[0]); e.target.value = ''; });
   box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('over'); });
   box.addEventListener('dragleave', () => box.classList.remove('over'));
   box.addEventListener('drop', e => { box.classList.remove('over'); if (e.dataTransfer.files.length) { e.preventDefault(); load(e.dataTransfer.files[0]); } });
-  const passed = key && handOff(key); if (passed) box.value = passed;
-  if (box.value) run();
+  const passed = key && handOff(key);
+  if (passed) { box.value = passed; typed(); } else { if (!inResult()) box.value = ''; follow(); }
   return run;
 }

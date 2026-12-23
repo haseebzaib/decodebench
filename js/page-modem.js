@@ -2,9 +2,8 @@ import { decodeModem } from './modem.js';
 import { $, h, finding, copyButton, setup } from './ui.js';
 import { MODEM } from './samples.js';
 const out = $('#out');
-function show(text, message) {
-  if (message) { out.replaceChildren(h('p', { class: 'err' }, message)); return; }
-  if (!text.trim()) { out.replaceChildren(h('p', { class: 'empty' }, 'The connection status appears here once you paste a log.')); return; }
+function show(text) {
+  if (text === null) return;
   const r = decodeModem(text);
   if (!r.ok) { out.replaceChildren(h('p', { class: 'err' }, r.message)); return; }
   const rows = r.rows.filter(x => x.facts.length || x.kind === 'unknown');

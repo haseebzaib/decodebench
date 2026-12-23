@@ -1,14 +1,22 @@
-import { analyse, date, toC } from './x509.js';
-import { $, h, finding, kv, copyButton, setup } from './ui.js';
+import { analyse, date, toC, toPem, toHex, describe, describeText, tree } from './x509.js';
+import { $, h, finding, copyButton, setup } from './ui.js';
 import { CERT } from './samples.js';
 const out = $('#out'); let turn = 0, exp = { name: 'device_cert', format: 'pem', what: 'leaf' };
-const KIND = { cert: 'Certificate', csr: 'Certificate request', key: 'Private key', locked: 'Encrypted private key', public: 'Public key' };
+const KIND = { cert: 'Certificate', csr: 'Certificate request', crl: 'Revocation list', key: 'Private key', locked: 'Encrypted private key', public: 'Public key' };
+const isHex = v => /^([0-9a-f]{2}:){7,}[0-9a-f]{2}$/i.test(v);
+const cell = v => (isHex(v) ? h('code', { class: 'hex' }, v) : v);
+const small = t => (t ? h('span', { class: 'small' }, t) : null);
 function details(it, i, r) {
-  const title = it.subject ? it.subject.cn || it.subject.text : it.key ? it.key.label : it.label;
-  const rows = [['Subject', it.subject && it.subject.text], ['Issuer', it.issuer && it.issuer.text], ['Valid', it.notBefore && `${it.notBefore.toISOString().replace('.000', '')} to ${it.notAfter.toISOString().replace('.000', '')}`],
-    ['Key', it.key && it.key.label + (it.key.exponent ? `, exponent ${it.key.exponent}` : '')], ['Signature', it.sigAlg && it.sigAlg.name], ['Serial number', it.serial], ['Version', it.version && String(it.version)],
-    ...((it.ext && it.ext.list) || []).map(e => [e.name + (e.critical ? ' (critical)' : ''), e.text]), ['SHA-256 fingerprint', it.sha256], ['SHA-1 fingerprint', it.sha1], ['Size', it.der && `${it.der.length} bytes as DER`]];
-  return h('details', i === r.leaf || r.items.length === 1 ? { open: '' } : null, h('summary', null, `${i + 1}. ${KIND[it.kind]}: ${title}`), kv(rows));
+  const title = it.subject ? it.subject.cn || it.subject.text : it.issuer ? it.issuer.cn || it.issuer.text : it.key ? it.key.label : it.label;
+  const groups = describe(it, r.now).map(g => [h('h3', null, g.title, g.note && !g.ext ? small(g.note) : null),
+    g.ext ? h('table', { class: 'kv' }, h('tbody', null, g.ext.map(e => h('tr', null, h('th', { scope: 'row' }, e.title, small(e.note)), h('td', null, e.lines.length > 1 ? h('ul', { class: 'plain' }, e.lines.map(l => h('li', null, cell(l)))) : e.lines.map(cell), e.raw ? h('code', { class: 'hex' }, e.raw) : null)))))
+      : h('table', { class: 'kv' }, h('tbody', null, g.rows.map(([k, v, n]) => h('tr', null, h('th', { scope: 'row' }, isHex(k) ? cell(k) : k), h('td', null, cell(v), small(n))))))]);
+  const lazy = (label, make) => { const d = h('details', { class: 'sub' }, h('summary', null, label)); d.addEventListener('toggle', () => { if (d.open && d.childNodes.length === 1) d.append(make()); }); return d; };
+  const extra = it.der && it.kind !== 'key' ? [
+    lazy('ASN.1 structure', () => h('pre', null, 'offset  hdr  length\n' + tree(it.der).map(n => `${String(n.offset).padStart(6)}  ${String(n.header).padStart(3)}  ${String(n.length).padStart(6)}  ${'  '.repeat(n.depth)}${n.type}${n.value ? ' ' + n.value : ''}`).join('\n'))),
+    lazy('Raw bytes', () => h('pre', null, toHex(it.der).match(/.{1,32}/g).map((l, k) => `${(k * 16).toString(16).padStart(4, '0')}  ${l.match(/../g).join(' ')}`).join('\n'))),
+    lazy('PEM', () => h('pre', null, toPem(it)))] : [];
+  return h('details', i === r.leaf || r.items.length === 1 ? { open: '' } : null, h('summary', null, `${i + 1}. ${KIND[it.kind]}: ${title}`), it.kind === 'locked' ? h('p', null, 'It needs its password to be read.') : [copyButton('Copy everything as text', () => `${KIND[it.kind]}: ${title}\n${describeText(it, r.now)}`), groups, h('h3', null, 'Raw data'), extra.length ? extra : h('p', { class: 'notes' }, 'Hidden for private keys.')]);
 }
 function exporter(r) {
   const chain = r.chain.map(i => r.items[i]), leaf = r.leaf !== null ? [r.items[r.leaf]] : [], key = r.items.filter(i => i.kind === 'key'), csr = r.items.filter(i => i.kind === 'csr');
@@ -22,10 +30,9 @@ function exporter(r) {
   [what, fmt].forEach(e => e.addEventListener('change', draw)); name.addEventListener('input', draw); draw();
   return [h('div', { class: 'copyrow' }, h('h2', null, 'Export for firmware'), copyButton('Copy C code', () => pre.textContent)), h('div', { class: 'opts' }, h('label', null, 'Export', what), h('label', null, 'Format', fmt), h('label', null, 'Variable name', name)), h('br'), warn, pre];
 }
-async function show(input, message) {
+async function show(input) {
   const mine = ++turn;
-  if (message) { out.replaceChildren(h('p', { class: 'err' }, message)); return; }
-  if (typeof input === 'string' && !input.trim()) { out.replaceChildren(h('p', { class: 'empty' }, 'The checks appear here once you paste a certificate.')); return; }
+  if (input === null) return;
   const d = $('#when').value, r = await analyse(input, { now: d ? new Date(d + 'T12:00:00Z') : new Date(), role: $('#role').value });
   if (mine !== turn) return;
   const errs = r.errors.map(e => h('p', { class: 'err' }, e));

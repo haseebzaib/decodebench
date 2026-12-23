@@ -10,9 +10,8 @@ function register(name, value, table) {
     h('ul', { class: 'setbits' }, set.length ? set.map(b => h('li', null, h('code', null, b.name), ` bit ${b.bit}. ${b.text}.`)) : h('li', null, 'No fault bits are set.')));
 }
 const elf = () => $('#elf').value.trim() || 'firmware.elf';
-function show(text, message) {
-  if (message) { out.replaceChildren(h('p', { class: 'err' }, message)); return; }
-  if (!text.trim()) { out.replaceChildren(h('p', { class: 'empty' }, 'The cause appears here once you paste a log.')); return; }
+function show(text) {
+  if (text === null) return;
   const r = decodeFault(text, { arch: $('#arch').value });
   if (!r.ok) { out.replaceChildren(h('p', { class: 'err' }, r.message)); return; }
   const cmd = r.lookups.map(l => `# ${l.what}\narm-none-eabi-addr2line -e ${elf()} -f -C -i ${hex(l.addr)}`).join('\n\n');
@@ -22,7 +21,7 @@ function show(text, message) {
     r.notes.length ? h('ul', { class: 'notes' }, r.notes.map(n => h('li', null, n))) : '',
     ...(cmd ? [h('div', { class: 'copyrow' }, h('h2', null, 'Find the source line'), copyButton('Copy commands', () => cmd + '\n')), h('pre', null, cmd)] : []),
     ...(r.context.length ? [h('h2', null, 'Where it happened'), kv(r.context)] : []),
-    h('h2', null, 'Registers'), r.info.fromText ? h('p', { class: 'notes' }, 'CFSR and HFSR were rebuilt from the text in the Zephyr log.') : '',
+    h('h2', null, 'Registers'), r.info.fromText ? h('p', { class: 'notes' }, 'These values were rebuilt from the text in the Zephyr log.') : r.info.fromCode ? h('p', { class: 'notes' }, `Zephyr cleared CFSR before printing. This value comes from its error number, ${r.info.zephyr.code}.`) : '',
     r.cfsr !== null ? register('CFSR', r.cfsr, CFSR) : '', r.hfsr !== null ? register('HFSR', r.hfsr, HFSR) : '', r.sfsr !== null ? register('SFSR', r.sfsr, SFSR) : '',
     copyButton('Copy result as text', plain));
 }
