@@ -1,0 +1,370 @@
+// Cellular modem AT log decoder. No DOM in here, so the tests can import it.
+// Sources: 3GPP TS 27.007 (commands), TS 24.008 (timers, eDRX), TS 24.301 Annex A (EMM causes),
+// and the Nordic nRF91 AT command reference for %XMONITOR and %CESQ.
+
+export const STAT = {
+  0: 'not registered, not searching', 1: 'registered, home network', 2: 'not registered, searching',
+  3: 'registration denied', 4: 'unknown, for example out of coverage', 5: 'registered, roaming',
+  90: 'not registered because of a SIM failure (Nordic)',
+};
+export const ACT = {
+  0: 'GSM', 1: 'GSM Compact', 2: '3G (UTRAN)', 3: 'EDGE', 4: '3G with HSDPA', 5: '3G with HSUPA', 6: '3G with HSPA',
+  7: 'LTE / LTE-M', 8: 'LTE-M on Quectel modules (EC-GSM-IoT in the 3GPP list)', 9: 'NB-IoT',
+};
+
+// [name, plain meaning, what to do]
+export const EMM = {
+  2: ['IMSI unknown in HSS', 'The operator does not know this SIM.', 'Check with the SIM provider that the SIM is activated.'],
+  3: ['Illegal UE', 'The network refused the SIM. Authentication failed or the SIM is blocked.', 'Check the SIM status with the provider, and try the SIM in another device.'],
+  5: ['IMEI not accepted', 'The network does not accept this device identity.', 'Check that the modem has a valid IMEI, and ask the operator if it must be registered.'],
+  6: ['Illegal ME', 'The network blocked this device, not the SIM.', 'Ask the operator whether the IMEI is blocked or needs approval.'],
+  7: ['EPS services not allowed', 'The SIM plan does not allow LTE data service.', 'Ask the provider whether LTE-M or NB-IoT is enabled on the plan.'],
+  8: ['EPS services and non-EPS services not allowed', 'The SIM is not allowed to use any service on this network.', 'Ask the provider to check the subscription.'],
+  9: ['UE identity cannot be derived by the network', 'The network lost the temporary identity of this device.', 'The modem normally attaches again by itself.'],
+  10: ['Implicitly detached', 'The network dropped the device, usually after it was silent for too long.', 'The modem normally attaches again by itself. If it keeps happening, compare your sleep time with the periodic TAU.'],
+  11: ['PLMN not allowed', 'This SIM may not use this operator.', 'Check the roaming agreement. If you force an operator with AT+COPS=1, go back to AT+COPS=0.'],
+  12: ['Tracking Area not allowed', 'The SIM may not be used in this area.', 'Ask the provider about regional restrictions.'],
+  13: ['Roaming not allowed in this tracking area', 'Roaming is blocked here for this SIM.', 'Check that roaming is enabled and that the provider covers this operator.'],
+  14: ['EPS services not allowed in this PLMN', 'The SIM may not use LTE data on this operator.', 'Ask the provider whether it has LTE-M or NB-IoT roaming with this operator.'],
+  15: ['No Suitable Cells In tracking area', 'The network wants the device to look elsewhere. This is common when the plan or roaming agreement does not include LTE-M or NB-IoT.', 'Try the other radio mode, then ask the provider which modes the SIM supports in this country.'],
+  16: ['MSC temporarily not reachable', 'A voice and SMS part of the network is unavailable.', 'Try again later.'],
+  17: ['Network failure', 'The network had an internal problem.', 'Wait, then try again. If it continues, contact the provider.'],
+  18: ['CS domain not available', 'Voice and SMS service is not available.', 'Data may still work. Request a data-only attach if the modem supports it.'],
+  19: ['ESM failure', 'The data connection was refused during attach.', 'Check the APN, the PDN type (IP, IPV6, IPV4V6) and any username or password.'],
+  20: ['MAC failure', 'The SIM rejected the authentication from the network.', 'Try again. If it continues, the SIM may be faulty.'],
+  21: ['Synch failure', 'The authentication counters of SIM and network do not match.', 'The modem normally recovers. If not, contact the provider.'],
+  22: ['Congestion', 'The network is overloaded.', 'Wait before trying again, and add a random delay so that a fleet does not retry together.'],
+  23: ['UE security capabilities mismatch', 'Device and network disagree about security settings.', 'Update the modem firmware.'],
+  24: ['Security mode rejected, unspecified', 'Security setup failed.', 'Try again, then update the modem firmware.'],
+  25: ['Not authorized for this CSG', 'The cell is private and this SIM is not a member.', 'Move to another cell or ask the operator.'],
+  26: ['Non-EPS authentication unacceptable', 'The SIM type cannot authenticate on LTE.', 'Use a USIM instead of an old 2G SIM.'],
+  31: ['Redirection to 5GCN required', 'The network wants the device to use its 5G core.', 'Ask the operator whether LTE-M or NB-IoT is supported here.'],
+  35: ['Requested service option not authorized in this PLMN', 'The requested service is not allowed on this operator.', 'Ask the provider what the plan allows on this operator.'],
+  39: ['CS service temporarily not available', 'Voice and SMS service is temporarily unavailable.', 'Try again later.'],
+  40: ['No EPS bearer context activated', 'The network has no active data connection for this device.', 'Attach again and check the APN.'],
+  42: ['Severe network failure', 'The network had a serious problem.', 'Wait, then try again.'],
+  78: ['PLMN not allowed to operate at the present UE location', 'The operator may not serve this location.', 'Try another operator.'],
+  95: ['Semantically incorrect message', 'The network did not accept a message from the modem.', 'Update the modem firmware.'],
+  96: ['Invalid mandatory information', 'The network did not accept a message from the modem.', 'Update the modem firmware.'],
+  97: ['Message type non-existent or not implemented', 'The network did not understand a message from the modem.', 'Update the modem firmware.'],
+  98: ['Message type not compatible with the protocol state', 'Modem and network are out of step.', 'Restart the modem.'],
+  99: ['Information element non-existent or not implemented', 'The network did not understand part of a message.', 'Check requested options such as PSM and eDRX, then update the modem firmware.'],
+  100: ['Conditional IE error', 'The network did not accept part of a message.', 'Update the modem firmware.'],
+  101: ['Message not compatible with the protocol state', 'Modem and network are out of step.', 'Restart the modem.'],
+  111: ['Protocol error, unspecified', 'The network reported a general protocol error.', 'Try again. If it continues, contact the provider.'],
+};
+
+export const CME = {
+  0: 'phone failure', 1: 'no connection to phone', 2: 'phone adapter link reserved', 3: 'operation not allowed', 4: 'operation not supported',
+  5: 'PH-SIM PIN required', 6: 'PH-FSIM PIN required', 7: 'PH-FSIM PUK required', 10: 'SIM not inserted', 11: 'SIM PIN required', 12: 'SIM PUK required',
+  13: 'SIM failure', 14: 'SIM busy', 15: 'SIM wrong', 16: 'incorrect password', 17: 'SIM PIN2 required', 18: 'SIM PUK2 required', 20: 'memory full',
+  21: 'invalid index', 22: 'not found', 23: 'memory failure', 24: 'text string too long', 25: 'invalid characters in text string', 26: 'dial string too long',
+  27: 'invalid characters in dial string', 30: 'no network service', 31: 'network timeout', 32: 'network not allowed, emergency calls only',
+  40: 'network personalisation PIN required', 41: 'network personalisation PUK required', 50: 'incorrect parameters', 51: 'command implemented but currently disabled',
+  52: 'command aborted by user', 53: 'not attached because of restrictions', 54: 'modem not allowed, emergency calls only', 55: 'operation not allowed because of restrictions',
+  57: 'temporarily out of service', 60: 'system failure', 100: 'unknown error', 103: 'illegal MS or UE', 106: 'illegal ME', 107: 'packet service not allowed',
+  111: 'PLMN not allowed', 112: 'location or tracking area not allowed', 113: 'roaming not allowed in this area', 132: 'service option not supported',
+  133: 'requested service option not subscribed', 134: 'service option temporarily out of order', 148: 'unspecified GPRS error', 149: 'PDP authentication failure', 150: 'invalid mobile class',
+};
+const CME_TIP = {
+  3: 'The command is known but not allowed now. Many settings need AT+CFUN=0 or AT+CFUN=4 first.', 4: 'This modem or firmware does not support the command.',
+  10: 'Check the SIM contacts, the SIM voltage and the card-detect pin.', 11: 'Enter the PIN with AT+CPIN, or remove the PIN from the SIM.', 13: 'Check the SIM wiring and power, and try another SIM.',
+  14: 'Wait a few seconds after power-on, then try again.', 30: 'The modem has no network. Check registration with AT+CEREG?.', 50: 'Check the number, order and quotes of the parameters.', 149: 'Check the APN username, password and authentication type.',
+};
+
+export function splitFields(s) {
+  const out = []; let cur = '', quoted = false, q = false;
+  for (const ch of s) {
+    if (ch === '"') { q = !q; quoted = true; }
+    else if (ch === ',' && !q) { out.push({ v: quoted ? cur : cur.trim(), quoted }); cur = ''; quoted = false; }
+    else if (!quoted || q) cur += ch;
+  }
+  out.push({ v: quoted ? cur : cur.trim(), quoted });
+  return out;
+}
+
+const bin8 = s => /^[01]{8}$/.test(s || '');
+const bin4 = s => /^[01]{4}$/.test(s || '');
+export function duration(sec) {
+  if (sec === 0) return '0 s';
+  const parts = []; let r = sec;
+  for (const [u, n] of [['d', 86400], ['h', 3600], ['min', 60]]) { const k = Math.floor(r / n); if (k) { parts.push(`${k} ${u}`); r -= k * n; } }
+  if (r > 0) parts.push(`${+r.toFixed(2)} s`);
+  return parts.join(' ');
+}
+// GPRS timer 2 (T3324 active time) and GPRS timer (T3412)
+export function timer2(bits) {
+  if (!bin8(bits)) return null;
+  const unit = parseInt(bits.slice(0, 3), 2), n = parseInt(bits.slice(3), 2);
+  if (unit === 7) return { off: true, text: 'deactivated' };
+  const s = n * ({ 0: 2, 1: 60, 2: 360 }[unit] ?? 60);
+  return { off: false, seconds: s, text: duration(s) };
+}
+// GPRS timer 3 (T3412 extended, periodic TAU)
+export function timer3(bits) {
+  if (!bin8(bits)) return null;
+  const unit = parseInt(bits.slice(0, 3), 2), n = parseInt(bits.slice(3), 2);
+  if (unit === 7) return { off: true, text: 'deactivated' };
+  const s = n * [600, 3600, 36000, 2, 30, 60, 1152000][unit];
+  return { off: false, seconds: s, text: duration(s) };
+}
+const EDRX = [5.12, 10.24, 20.48, 40.96, 61.44, 81.92, 102.4, 122.88, 143.36, 163.84, 327.68, 655.36, 1310.72, 2621.44, 5242.88, 10485.76];
+export function edrx(bits, act) {
+  if (!bin4(bits)) return null;
+  let i = parseInt(bits, 2), note = '';
+  if (act === 5) {
+    if (i === 0 || i === 1) return { seconds: null, text: 'not valid for NB-IoT, treated as if eDRX was not requested' };
+    if ([4, 6, 7, 8].includes(i)) { i = 2; note = ' (this code is read as 20.48 s on NB-IoT)'; }
+  } else if (act === 4 && i > 13) { i = 13; note = ' (this code is read as 2621.44 s on LTE-M)'; }
+  return { seconds: EDRX[i], text: `${EDRX[i]} s${note}` };
+}
+export function ptw(bits, act) {
+  if (!bin4(bits) || (act !== 4 && act !== 5)) return null;
+  const s = +((parseInt(bits, 2) + 1) * (act === 5 ? 2.56 : 1.28)).toFixed(2);
+  return { seconds: s, text: `${s} s` };
+}
+export function rsrp(i) {
+  if (i === 255) return null;
+  if (i < 0 || i > 97) return null;
+  if (i === 0) return { dbm: -141, text: 'below -140 dBm' };
+  if (i === 97) return { dbm: -44, text: '-44 dBm or better' };
+  return { dbm: i - 141, text: `${i - 141} to ${i - 140} dBm` };
+}
+export function rsrq(i) {
+  if (i < 0 || i > 34) return null;
+  if (i === 0) return { db: -20, text: 'below -19.5 dB' };
+  if (i === 34) return { db: -3, text: '-3 dB or better' };
+  return { db: (i - 40) / 2, text: `${(i - 40) / 2} to ${(i - 39) / 2} dB` };
+}
+export function csq(i) {
+  if (i === 99) return null;
+  if (i === 0) return { text: '-113 dBm or less' };
+  if (i === 31) return { text: '-51 dBm or more' };
+  if (i > 0 && i < 31) return { text: `${-113 + 2 * i} dBm` };
+  return null;
+}
+const strength = d => d >= -80 ? 'very strong' : d >= -90 ? 'good' : d >= -100 ? 'fair' : d >= -110 ? 'weak' : 'very weak';
+const mccmnc = p => /^\d{5,6}$/.test(p) ? `MCC ${p.slice(0, 3)}, MNC ${p.slice(3)}` : p;
+const num = f => f && !f.quoted && /^-?\d+$/.test(f.v) ? +f.v : null;
+const val = f => (f && f.v !== '' ? f.v : null);
+
+export function decodeModem(input) {
+  const text = input.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/[\u201c\u201d]/g, '"').replace(/\\"/g, '"');
+  const rows = [], st = { regs: [], unknown: 0 };
+  let lastCmd = '';
+  text.split(/\r\n|\r|\n|\\r\\n/).forEach((raw, i) => {
+    const row = { line: i + 1, raw: raw.trim(), kind: 'info', facts: [] };
+    if (!row.raw) return;
+    let m = row.raw.match(/\bAT([+%#^$][A-Z0-9_]+)(\?|=\?|=(.*))?\s*$/i);
+    if (m && !/^[^A]*[+%][A-Z0-9]+:/.test(row.raw)) {
+      lastCmd = m[1].toUpperCase(); row.kind = 'cmd';
+      if (m[3] !== undefined && m[2] !== '=?') command(lastCmd, splitFields(m[3]), row, st);
+      rows.push(row); return;
+    }
+    m = row.raw.match(/([+%][A-Z][A-Z0-9_ ]*?):\s*(.*)$/);
+    if (m) {
+      const known = response(m[1].toUpperCase(), m[2], row, st);
+      if (!known) { row.kind = 'unknown'; st.unknown++; }
+      rows.push(row); return;
+    }
+    if (/(^|\s)ERROR\s*$/.test(row.raw)) { row.kind = 'bad'; row.facts.push(`${lastCmd ? 'AT' + lastCmd : 'The command'} failed. Send AT+CMEE=1 to get an error number next time.`); st.plainError = true; rows.push(row); return; }
+    if (/(^|\s)OK\s*$/.test(row.raw) || /\bAT\s*$/i.test(row.raw)) { row.kind = 'plain'; rows.push(row); return; }
+    row.kind = 'plain'; rows.push(row);
+  });
+  const useful = rows.filter(r => r.facts.length);
+  if (!useful.length) return { ok: false, rows, message: 'No modem responses found that this tool can decode. Paste lines such as +CEREG, +CESQ, +CPSMS or +CME ERROR.' };
+  return { ok: true, rows, state: st, summary: summarise(st), unknown: st.unknown };
+}
+
+function command(name, f, row, st) {
+  if (name === '+CPSMS') psms(f, row, st);
+  else if (name === '+CEDRXS') {
+    const mode = num(f[0]), act = num(f[1]);
+    if (mode === 0 || mode === 3) row.facts.push('Turns eDRX off');
+    else { const e = edrx(val(f[2]), act); row.facts.push(`Requests eDRX${act === 4 ? ' for LTE-M' : act === 5 ? ' for NB-IoT' : ''}${e ? `: ${e.text}` : ''}`); }
+  } else if (name === '+CFUN') { const c = num(f[0]); if (c !== null) row.facts.push(cfun(c)); }
+  else if (name === '+CGDCONT') apn(f, row, st);
+}
+function cfun(c) { return { 0: 'Minimum functionality: radio and SIM off', 1: 'Full functionality: radio on', 4: 'Flight mode: radio off' }[c] || `Mode ${c}: see the modem manual, this value is vendor specific`; }
+function psms(f, row, st) {
+  const mode = num(f[0]);
+  if (mode === 0 || mode === 2) { row.facts.push('PSM is not requested'); st.psmAsked = null; return; }
+  if (mode !== 1) return;
+  const tau = timer3(val(f[3])), act = timer2(val(f[4]));
+  row.facts.push('Requests PSM');
+  if (tau) row.facts.push(`Requested periodic TAU (T3412): ${tau.text}`);
+  if (act) row.facts.push(`Requested active time (T3324): ${act.text}`);
+  if (act && !bin8(val(f[3]))) row.facts.push('No periodic TAU requested, so the network or modem default applies');
+  st.psmAsked = { tau, act };
+}
+function apn(f, row, st) {
+  const cid = num(f[0]); if (cid === null) return;
+  const a = val(f[2]);
+  row.facts.push(`Data context ${cid}: ${val(f[1]) || 'type not given'}, APN ${a ? `"${a}"` : 'empty (the network picks a default)'}`);
+  if (val(f[3]) && !/^0\.0\.0\.0$/.test(f[3].v)) row.facts.push(`IP address: ${f[3].v}`);
+}
+function response(name, body, row, st) {
+  const f = splitFields(body), F = row.facts;
+  switch (name) {
+    case '+CREG': case '+CGREG': case '+CEREG': {
+      // Read form is <n>,<stat>,...; the unsolicited form starts with <stat>.
+      const read = f.length > 1 && num(f[0]) !== null && num(f[1]) !== null && f[1].v.length <= 2;
+      const p = read ? f.slice(1) : f;
+      const stat = num(p[0]); if (stat === null || !(stat in STAT)) return false;
+      const r = { domain: name, stat, line: row.line };
+      F.push(`${name === '+CEREG' ? 'LTE' : name === '+CGREG' ? '2G/3G data' : '2G/3G voice'} registration: ${STAT[stat]}`);
+      row.kind = stat === 1 || stat === 5 ? 'good' : stat === 3 || stat === 90 ? 'bad' : 'info';
+      if (val(p[1]) && val(p[2])) {
+        F.push(`${name === '+CEREG' ? 'Tracking' : 'Location'} area ${p[1].v}, cell ${p[2].v}`);
+        if (/^[0-9a-f]{1,8}$/i.test(p[2].v) && name === '+CEREG') { const c = parseInt(p[2].v, 16); if (c < 2 ** 28 && c > 255) F.push(`eNodeB ${Math.floor(c / 256)}, sector ${c % 256}`); }
+      }
+      const act = num(p[3]); if (act !== null) { r.act = act; F.push(`Radio: ${ACT[act] || `type ${act}`}`); }
+      if (name === '+CEREG') {
+        let t = p.slice(4);
+        if (t.length >= 1 && bin8(t[0].v) && t[0].quoted) t = [{ v: '' }, { v: '' }, ...t]; // some modems leave the cause fields out
+        const ct = num(t[0]), rc = num(t[1]);
+        if (rc !== null) cause(rc, ct, r, row);
+        const at = timer2(val(t[2])), ta = timer3(val(t[3]));
+        if (at) F.push(`Granted active time (T3324): ${at.text}`);
+        if (ta) F.push(`Granted periodic TAU (T3412 extended): ${ta.text}`);
+        if (at || ta) st.psmGot = { act: at, tau: ta };
+      } else if (name === '+CREG') { const rc = num(p[5]); if (rc !== null) cause(rc, num(p[4]), r, row, true); }
+      st.regs.push(r); return true;
+    }
+    case '+CPSMS': psms(f, row, st); return F.length > 0;
+    case '+CEDRXS': { const a = num(f[0]), e = edrx(val(f[1]), a); if (!e) return false; F.push(`Requested eDRX${a === 4 ? ' on LTE-M' : a === 5 ? ' on NB-IoT' : ''}: ${e.text}`); return true; }
+    case '+CEDRXP': case '+CEDRXRDP': {
+      const a = num(f[0]); if (a === null) return false;
+      if (a === 0) { F.push('This cell is not using eDRX'); st.edrx = null; return true; }
+      F.push(`eDRX for ${a === 4 ? 'LTE-M' : a === 5 ? 'NB-IoT' : `access type ${a}`}`);
+      const q = edrx(val(f[1]), a), g = edrx(val(f[2]), a), w = ptw(val(f[3]), a);
+      if (q) F.push(`Requested cycle: ${q.text}`);
+      if (g) F.push(`Granted cycle: ${g.text}`);
+      if (w) F.push(`Paging time window: ${w.text}`);
+      st.edrx = { q, g, w }; return true;
+    }
+    case '+CESQ': {
+      if (f.length < 6) return false;
+      const q = num(f[4]), p = num(f[5]); signal(p, q, row, st); return F.length > 0;
+    }
+    case '%CESQ': { const p = num(f[0]), q = num(f[2]); if (p === null) return false; signal(p, q, row, st); return F.length > 0; }
+    case '+CSQ': {
+      const i = num(f[0]); if (i === null) return false; const c = csq(i);
+      F.push(c ? `Signal (RSSI): ${c.text}` : 'Signal not known or not detectable');
+      if (!c && i !== 99) return (F.length = 0, false); return true;
+    }
+    case '+QCSQ': {
+      const mode = val(f[0]); if (!mode) return false;
+      if (/NOSERVICE/i.test(mode)) { F.push('No service'); st.noService = true; return true; }
+      if (/^GSM$/i.test(mode)) { if (num(f[1]) === null) return false; F.push(`GSM signal (RSSI): ${f[1].v} dBm`); return true; }
+      if (!/^(CAT-?M1?|EMTC|CAT-?NB\d?|NB-?IOT|LTE)$/i.test(mode) || f.length < 5) return false;
+      const p = num(f[2]), s = num(f[3]), q = num(f[4]);
+      F.push(`Mode: ${mode}`);
+      if (p !== null && p < 0) { F.push(`RSRP: ${p} dBm, ${strength(p)}`); st.rsrp = { dbm: p, text: `${p} dBm` }; } else F.push('RSRP: no valid value');
+      if (s !== null && s >= 0 && s <= 250) F.push(`SINR: ${+(s / 5 - 20).toFixed(1)} dB (BG95/BG96 scale; other Quectel families may differ)`);
+      if (q !== null && q < 0) F.push(`RSRQ: ${q} dB`);
+      return true;
+    }
+    case '%XMONITOR': return xmonitor(f, row, st);
+    case '+COPS': {
+      if (body.trim().startsWith('(')) return false;
+      const mode = num(f[0]); if (mode === null) return false;
+      F.push(`Operator selection: ${{ 0: 'automatic', 1: 'manual', 2: 'deregistered', 3: 'format setting only', 4: 'manual, then automatic' }[mode] || mode}`);
+      if (val(f[2])) F.push(`Operator: ${num(f[1]) === 2 ? mccmnc(f[2].v) : f[2].v}`); else F.push('No operator selected');
+      if (num(f[3]) !== null) F.push(`Radio: ${ACT[num(f[3])] || `type ${f[3].v}`}`);
+      st.copsManual = mode === 1; return true;
+    }
+    case '+CGDCONT': if (body.trim().startsWith('(')) return false; apn(f, row, st); return F.length > 0;
+    case '+CGATT': { const a = num(f[0]); if (a !== 0 && a !== 1) return false; F.push(a ? 'Attached to packet data' : 'Not attached to packet data'); st.attached = a === 1; return true; }
+    case '+CFUN': { const c = num(f[0]); if (c === null) return false; F.push(cfun(c)); st.cfun = c; return true; }
+    case '+CSCON': { const c = num(f[f.length > 1 && num(f[1]) !== null ? 1 : 0]); if (c !== 0 && c !== 1) return false; F.push(c ? 'Radio connection active' : 'Radio connection idle'); return true; }
+    case '+CPIN': {
+      const v = body.trim().toUpperCase(); st.sim = v;
+      const t = { READY: 'SIM is ready', 'SIM PIN': 'The SIM needs its PIN', 'SIM PUK': 'The SIM is locked and needs its PUK', 'NOT INSERTED': 'No SIM detected', 'NOT READY': 'The SIM is not ready' }[v];
+      if (!t) return false; F.push(t); row.kind = v === 'READY' ? 'good' : 'bad'; return true;
+    }
+    case '+CGPADDR': { if (num(f[0]) === null) return false; F.push(val(f[1]) ? `Context ${f[0].v} has address ${f.slice(1).map(x => x.v).filter(Boolean).join(' and ')}` : `Context ${f[0].v} has no address`); return true; }
+    case '+QNWINFO': { if (f.length < 4) return false; F.push(`Network ${mccmnc(f[1].v)}, ${f[0].v}, ${f[2].v}, channel ${f[3].v}`); return true; }
+    case '+CME ERROR': {
+      const n = /^\d+$/.test(body.trim()) ? +body : null; row.kind = 'bad';
+      if (n === null) { F.push(`Error: ${body.trim()}`); st.cme = { text: body.trim() }; return true; }
+      F.push(CME[n] ? `Error ${n}: ${CME[n]}` : `Error ${n}: not in the common list. Look it up in your modem manual.`);
+      if (CME_TIP[n]) F.push(CME_TIP[n]);
+      st.cme = { n, text: CME[n] || `error ${n}`, tip: CME_TIP[n] }; return true;
+    }
+  }
+  return false;
+}
+function cause(rc, type, r, row, notEmm) {
+  r.cause = rc; r.causeType = type;
+  if (type === 1) { row.facts.push(`Reject cause ${rc}: vendor specific, see the modem manual`); return; }
+  const e = !notEmm && EMM[rc];
+  if (e) { r.emm = e; row.facts.push(`Reject cause ${rc}: ${e[0]}`); } else row.facts.push(`Reject cause ${rc}: see ${notEmm ? '3GPP TS 24.008' : '3GPP TS 24.301 Annex A'}`);
+}
+function signal(p, q, row, st) {
+  if (p === null) return;
+  const a = rsrp(p), b = q === null ? null : rsrq(q);
+  row.facts.push(a ? `RSRP: ${a.text}, ${strength(a.dbm)}` : 'RSRP: not known or not detectable');
+  if (q !== null) row.facts.push(b ? `RSRQ: ${b.text}` : 'RSRQ: not known or not detectable');
+  if (a) st.rsrp = a;
+}
+function xmonitor(f, row, st) {
+  const F = row.facts, stat = num(f[0]); if (stat === null || !(stat in STAT)) return false;
+  F.push(`Registration: ${STAT[stat]}`); row.kind = stat === 1 || stat === 5 ? 'good' : stat === 3 || stat === 90 ? 'bad' : 'info';
+  st.regs.push({ domain: '%XMONITOR', stat, line: row.line, act: num(f[5]) ?? undefined });
+  if (f.length < 12) return true;
+  F.push(`Operator: ${[val(f[1]), val(f[3]) && mccmnc(f[3].v)].filter(Boolean).join(', ') || 'not reported'}`);
+  if (num(f[5]) !== null) F.push(`Radio: ${num(f[5]) === 7 ? 'LTE-M' : ACT[num(f[5])] || f[5].v}, band ${f[6].v}`);
+  if (val(f[4])) F.push(`Tracking area ${f[4].v}, cell ${f[7].v}`);
+  if (num(f[10]) !== null) signal(num(f[10]), null, row, st);
+  const s = num(f[11]);
+  if (s !== null) F.push(s === 127 ? 'SNR: not known' : s === 0 ? 'SNR: below -24 dB' : s >= 49 ? 'SNR: 24 dB or better' : `SNR: ${s - 25} to ${s - 24} dB`);
+  const a = num(f[5]) === 9 ? 5 : 4, e = edrx(val(f[12]), a); if (e) F.push(`Network eDRX cycle: ${e.text}`);
+  const at = timer2(val(f[13])), ta = timer3(val(f[14])), t = timer2(val(f[15]));
+  if (at) F.push(`Granted active time (T3324): ${at.text}`);
+  if (ta) F.push(`Granted periodic TAU (T3412 extended): ${ta.text}`);
+  if (t) F.push(`Periodic TAU (T3412): ${t.text}`);
+  if (at || ta) st.psmGot = { act: at, tau: ta && !ta.off ? ta : t };
+  return true;
+}
+
+function summarise(st) {
+  const out = [];
+  const add = (level, title, text, checks = []) => out.push({ level, title, text, checks });
+  const lte = st.regs.filter(r => r.domain === '+CEREG' || r.domain === '%XMONITOR');
+  const list = lte.length ? lte : st.regs, last = list[list.length - 1];
+  const rejected = [...list].reverse().find(r => r.cause !== undefined);
+  const simBad = st.sim && st.sim !== 'READY';
+  if (simBad) add('bad', 'The SIM is not usable', { 'SIM PIN': 'It is waiting for its PIN.', 'SIM PUK': 'It is locked and needs the PUK.', 'NOT INSERTED': 'The modem does not detect a SIM.', 'NOT READY': 'It has not finished starting, or it failed.' }[st.sim] || '', ['Fix this first. The modem cannot register without a working SIM.']);
+  const simError = st.cme && [10, 11, 12, 13, 15].includes(st.cme.n) && !(last && (last.stat === 1 || last.stat === 5));
+  if (simError && !simBad) add('bad', `SIM problem: ${st.cme.text}`, st.cme.tip || '', ['Fix this first. The modem cannot register without a working SIM.']);
+  if (last) {
+    const up = last.stat === 1 || last.stat === 5;
+    const recovered = up && rejected ? ' It was rejected earlier in this log, so it recovered.' : '';
+    if (up) add('good', `Connected to the network${last.stat === 5 ? ' (roaming)' : ''}`, `The last status is "${STAT[last.stat]}"${last.act !== undefined ? ` over ${ACT[last.act] || last.act}` : ''}.${recovered}`, st.attached === false ? ['The log also shows that packet data is not attached. Check the APN.'] : []);
+    else if (rejected && rejected.emm) add('bad', `Rejected: ${rejected.emm[0]} (cause ${rejected.cause})`, rejected.emm[1], [rejected.emm[2]].concat([3, 6, 7, 8].includes(rejected.cause) ? ['After this cause, the modem may stop trying until it is restarted or the SIM is reinserted.'] : []));
+    else if (last.stat === 3) add('bad', 'The network rejected the device', 'The log does not say why.', ['Send AT+CEREG=5, then attach again. Many modems then report the reject cause.', 'Check that the SIM is active and that roaming is allowed.']);
+    else if (last.stat === 90) add('bad', 'SIM failure', 'The modem could not use the SIM.', ['Check the SIM contacts, power and wiring.']);
+    else if (last.stat === 2) add('info', 'Still searching for a network', 'The modem has not found a network it can use yet.', ['A first search can take several minutes, especially on NB-IoT.', 'Check the antenna and the enabled bands.', 'Check that the area has LTE-M or NB-IoT, whichever the modem is set to use.']);
+    else if (last.stat === 0) add('info', 'Not registered and not searching', 'The modem is not trying to connect.', ['Check that the radio is on with AT+CFUN?. It should be 1.', 'Check operator selection with AT+COPS?. Use AT+COPS=0 for automatic.']);
+    else if (last.stat === 4) add('info', 'Registration status unknown', 'The modem is probably out of coverage.', ['Check the signal with AT+CESQ and check the antenna.']);
+  }
+  if (st.cfun === 0 || st.cfun === 4) add('bad', 'The radio is off', 'The modem is in minimum functionality or flight mode.', ['Send AT+CFUN=1 to turn it on.']);
+  if (st.cme && !simError) add('bad', `Command error: ${st.cme.text}`, st.cme.tip || 'A command in this log failed.');
+  if (st.rsrp && st.rsrp.dbm < -110) add('info', 'The signal is weak', `RSRP is ${st.rsrp.text}. It may still work, but messages take longer and use more battery.`, ['Check the antenna connection and placement.']);
+  const g = st.psmGot, a = st.psmAsked;
+  if (g) {
+    if (g.act && !g.act.off && g.tau && !g.tau.off) {
+      const sleep = g.tau.seconds - g.act.seconds;
+      const diff = a && ((a.tau && a.tau.seconds !== g.tau.seconds) || (a.act && a.act.seconds !== g.act.seconds));
+      if (sleep > 0) add('good', 'PSM is granted', `After going idle, the device stays reachable for ${g.act.text}, then can sleep for up to ${duration(sleep)}.${diff ? ' The network changed the values you requested.' : ''}`);
+      else add('info', 'PSM timers leave no time to sleep', `Active time (${g.act.text}) is not shorter than the periodic TAU (${g.tau.text}).`, ['Request a longer TAU or a shorter active time.']);
+    } else if (g.act && g.act.off) add(a ? 'bad' : 'info', 'PSM is not active', `The network returned a deactivated active time${a ? ', although the device requested PSM' : ''}.`, a ? ['Ask the operator whether PSM is supported for this SIM and roaming network.'] : []);
+  } else if (a) add('info', 'PSM requested, grant not shown', 'The log shows a request but not what the network allowed.', ['Send AT+CEREG=4, then AT+CEREG?. The answer includes the granted timers.']);
+  if (st.edrx && st.edrx.g && st.edrx.g.seconds) {
+    const d = st.edrx, changed = d.q && d.q.seconds !== d.g.seconds;
+    add('good', 'eDRX is granted', `The device listens for paging every ${d.g.text}${d.w ? `, for a window of ${d.w.text}` : ''}.${changed ? ` You requested ${d.q.text}.` : ''}`);
+  }
+  if (!out.length) add('info', 'Values decoded', 'The log has no registration status, so there is no overall result. See the lines below.');
+  return out;
+}

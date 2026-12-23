@@ -1,0 +1,44 @@
+---
+title: AT command decoder for LTE-M and NB-IoT: CEREG, PSM, eDRX, CESQ
+description: Paste a cellular modem log and see why it does not connect. Decodes CEREG status, reject causes, PSM and eDRX timers, RSRP and CME errors.
+script: page-modem.js
+path: at-command-decoder/
+nav: Modem log
+---
+<h1>AT command decoder</h1>
+<p class="lead">Paste a cellular modem log to see whether it connected, why it was rejected, and which power-saving timers the network granted.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Modem log</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="+CEREG: 5,3,,,,0,15&#10;+CESQ: 99,99,255,255,20,38"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="rejected">rejected by network</button> <button type="button" data-sample="psm">PSM and eDRX</button> <button type="button" data-sample="error">SIM error</button></div>
+    <p class="local">Nothing you paste leaves this page. <a href="{{root}}about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out" id="out" aria-live="polite"><p class="empty">The connection status appears here once you paste a log.</p></div>
+</div>
+
+<h2>Get a useful log</h2>
+<p>Send these before the modem attaches. The first shows error numbers, and the second adds the reject cause and the granted PSM timers to every registration message.</p>
+<pre>AT+CMEE=1
+AT+CEREG=5
+AT+CFUN=1</pre>
+<p>If the modem refuses <code>AT+CEREG=5</code>, try 4 or 3. After it has attached, <code>AT+CESQ</code> gives the signal level.</p>
+
+<h2 id="stat">CEREG status values</h2>
+{{stat-table}}
+<p><code>+CEREG: 5,1</code> and <code>+CEREG: 1</code> can mean the same. The reply to <code>AT+CEREG?</code> starts with the reporting mode, so the status is the second number. Messages that the modem sends by itself start with the status.</p>
+
+<h2 id="reject">Reject causes</h2>
+<p>These are EMM causes from 3GPP TS 24.301. The first two columns come from the standard. What to try is general advice, because the exact reason is known only to the operator.</p>
+{{emm-table}}
+
+<h2 id="psm">PSM timers</h2>
+<p>PSM uses two timers, each written as eight bits. The first three bits select the unit and the last five are the count. The same unit bits mean different things in the two timers, which is a common source of mistakes.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Unit bits</th><th scope="col">Periodic TAU (T3412 extended)</th><th scope="col">Active time (T3324)</th></tr></thead><tbody>
+<tr><td><code>000</code></td><td>10 minutes</td><td>2 seconds</td></tr><tr><td><code>001</code></td><td>1 hour</td><td>1 minute</td></tr><tr><td><code>010</code></td><td>10 hours</td><td>6 minutes</td></tr><tr><td><code>011</code></td><td>2 seconds</td><td>not defined</td></tr><tr><td><code>100</code></td><td>30 seconds</td><td>not defined</td></tr><tr><td><code>101</code></td><td>1 minute</td><td>not defined</td></tr><tr><td><code>110</code></td><td>320 hours</td><td>not defined</td></tr><tr><td><code>111</code></td><td>deactivated</td><td>deactivated</td></tr></tbody></table></div>
+<p>For example, <code>00100001</code> is 1 hour as a periodic TAU but 1 minute as an active time.</p>
+
+<h2>What is decoded</h2>
+<p><code>+CEREG</code> <code>+CREG</code> <code>+CGREG</code> <code>+CPSMS</code> <code>+CEDRXS</code> <code>+CEDRXP</code> <code>+CEDRXRDP</code> <code>+CESQ</code> <code>+CSQ</code> <code>+COPS</code> <code>+CGDCONT</code> <code>+CGATT</code> <code>+CGPADDR</code> <code>+CFUN</code> <code>+CPIN</code> <code>+CSCON</code> <code>+CME ERROR</code>, plus <code>%XMONITOR</code> and <code>%CESQ</code> from Nordic and <code>+QCSQ</code> and <code>+QNWINFO</code> from Quectel.</p>
+<p>Other responses are listed as not decoded instead of being guessed. The words for signal strength, such as "good" or "weak", are a rough guide and not part of any standard.</p>

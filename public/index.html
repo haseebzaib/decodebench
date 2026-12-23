@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>DecodeBench: decode crash logs, modem logs and device certificates</title>
+<meta name="description" content="Paste a Cortex-M HardFault log, a cellular modem AT log or a device certificate and see what went wrong. Free, and everything runs in your browser.">
+<meta property="og:title" content="DecodeBench: decode crash logs, modem logs and device certificates">
+<meta property="og:description" content="Paste a Cortex-M HardFault log, a cellular modem AT log or a device certificate and see what went wrong. Free, and everything runs in your browser.">
+<meta property="og:type" content="website">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./css/site.css">
+<script type="module" src="./js/page-home.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="./"><svg viewBox="0 0 58 14" aria-hidden="true"><rect x="0.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="7.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="14.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="21.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="30.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="37.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="44.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="51.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/></svg>DecodeBench</a>
+<nav aria-label="Main"><a href="./hardfault-decoder/">HardFault</a> <a href="./at-command-decoder/">Modem log</a> <a href="./certificate-checker/">Certificate</a> <a href="./about/">About</a></nav>
+</div></header>
+<main id="main"><div class="wrap">
+<h1>Paste the log. See what broke.</h1>
+<p class="lead">For firmware engineers. Works with Cortex-M crash dumps, LTE-M and NB-IoT modem logs, and device certificates.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Crash log, modem log or certificate</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+    <div class="row"><span>Try an example:</span> <button type="button" data-sample="fault">crash log</button> <button type="button" data-sample="modem">modem log</button> <button type="button" data-sample="cert">certificate and key</button> <button type="button" id="clear">Clear</button></div>
+    <p class="local">Nothing you paste leaves this page. <a href="./about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out" id="out" aria-live="polite"><p class="empty">The answer appears here.</p></div>
+</div>
+
+<div class="jobs">
+  <section class="job">
+    <div><h2><a href="./hardfault-decoder/">HardFault decoder</a></h2>
+    <p>Reads CFSR, HFSR and the saved registers from a Cortex-M3, M4, M7, M33 or M55. Understands Zephyr logs, GDB memory dumps and plain register prints, and gives you the addr2line command for the faulting line.</p></div>
+    <div><pre>CFSR: <mark>0x00020000</mark>  LR: 0x0800051b  PC: 0x00000000</pre><p class="says">Call through a NULL function pointer</p></div>
+  </section>
+  <section class="job">
+    <div><h2><a href="./at-command-decoder/">AT command decoder</a></h2>
+    <p>Explains registration status, network reject causes, signal values, and the binary timers for PSM and eDRX. Works with modems that follow 3GPP TS 27.007, plus common Nordic and Quectel commands.</p></div>
+    <div><pre>+CEREG: 5,<mark>3</mark>,,,,0,<mark>15</mark></pre><p class="says">Rejected: No Suitable Cells In tracking area</p></div>
+  </section>
+  <section class="job">
+    <div><h2><a href="./certificate-checker/">Device certificate checker</a></h2>
+    <p>Checks that the private key matches, the chain is signed and in order, and the certificate is allowed for TLS client or server use. Then exports it as a C string or byte array.</p></div>
+    <div><pre>device.pem + <mark>device.key</mark> + ca.pem</pre><p class="says">Private key does not match</p></div>
+  </section>
+</div>
+<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
+</div></main>
+<footer><div class="wrap">
+<p>Found a wrong result? <a href="https://github.com/haseebzaib/decodebench/issues">Report it on GitHub</a>.</p>
+<p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
+</div></footer>
+</body>
+</html>

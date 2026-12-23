@@ -1,0 +1,53 @@
+---
+title: HardFault decoder for Cortex-M: CFSR, HFSR and Zephyr logs
+description: Paste a HardFault log or a CFSR value and get the cause, what to check, and the addr2line command. For Cortex-M3, M4, M7, M33 and M55.
+script: page-fault.js
+path: hardfault-decoder/
+nav: HardFault
+---
+<h1>HardFault decoder</h1>
+<p class="lead">Paste a Cortex-M crash log, a GDB dump of the fault registers, or just a CFSR value.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Crash log</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="CFSR: 0x00020000&#10;HFSR: 0x40000000&#10;PC: 0x00000000&#10;LR: 0x0800051b"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="zephyr">Zephyr NULL pointer</button> <button type="button" data-sample="bus">bad address</button> <button type="button" data-sample="stack">stack overflow</button> <button type="button" data-sample="div">divide by zero</button></div>
+    <div class="opts">
+      <label for="arch">Core<select id="arch"><option value="auto">Detect from the log</option><option value="v7">Cortex-M3, M4, M7</option><option value="v8">Cortex-M33, M35P, M55, M85</option></select></label>
+      <label for="elf">ELF file name, for the commands<input type="text" id="elf" placeholder="firmware.elf" spellcheck="false"></label>
+    </div>
+    <p class="local">Nothing you paste leaves this page. <a href="{{root}}about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out" id="out" aria-live="polite"><p class="empty">The cause appears here once you paste a log.</p></div>
+</div>
+
+<h2 id="get-a-log">No log yet? Print one</h2>
+<p>If your firmware just stops in an endless loop, add this handler. It prints the fault registers in a form you can paste above.</p>
+<ol>
+  <li>Download <a href="{{root}}snippets/fault_report.c" download>fault_report.c</a> and add it to your project.</li>
+  <li>Write <code>fault_putc()</code> with a blocking UART write.</li>
+  <li>Remove the existing <code>HardFault_Handler</code>.</li>
+</ol>
+<p>It supports Armv7-M and Armv8-M Mainline cores. It was tested on emulated Cortex-M3, M4 and M33 cores in QEMU, not on every real chip. In Zephyr you do not need it: turn on <code>CONFIG_EXTRA_EXCEPTION_INFO</code> to add CFSR to the normal crash log.</p>
+<p>With a debugger attached, you can read the registers in GDB instead:</p>
+<pre>(gdb) x/5xw 0xE000ED28</pre>
+<p>That prints CFSR, HFSR, DFSR, MMFAR and BFAR in this order. You can paste the output directly.</p>
+
+<h2 id="cfsr">CFSR bits</h2>
+<p>The Configurable Fault Status Register is at <code>0xE000ED28</code>. It combines three smaller registers: MMFSR in bits 0 to 7, BFSR in bits 8 to 15, and UFSR in bits 16 to 31.</p>
+{{cfsr-table}}
+
+<h2 id="hfsr">HFSR bits</h2>
+<p>The HardFault Status Register is at <code>0xE000ED2C</code>. A value of <code>0x40000000</code> is the most common one. It only says that another fault was escalated, so look at CFSR for the reason.</p>
+{{hfsr-table}}
+
+<h2>Common questions</h2>
+<h3>Why does addr2line show the line after the fault?</h3>
+<p>That is usual for LR, because it holds the address to return to. The LR command above steps back into the call itself. For an imprecise bus error, the PC is also later than the real cause.</p>
+<h3>Why is BFAR or MMFAR ignored?</h3>
+<p>They hold a useful address only while BFARVALID or MMARVALID is set. Otherwise the value is left over from something else.</p>
+<h3>Does it work for Cortex-M0, M0+ or M23?</h3>
+<p>No. Those cores do not have CFSR or HFSR. You can still look up the saved PC with addr2line.</p>
+<h3>Where do the bit meanings come from?</h3>
+<p>The positions are checked by an automatic test against Arm's CMSIS header files. The descriptions follow the Armv7-M and Armv8-M reference manuals.</p>

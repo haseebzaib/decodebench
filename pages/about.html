@@ -1,0 +1,30 @@
+---
+title: About DecodeBench: privacy, accuracy and corrections
+description: How DecodeBench keeps your logs in your browser, how the decoders are tested, and how to report a wrong result.
+script:
+path: about/
+nav: About
+---
+<h1>About DecodeBench</h1>
+<p class="lead">Three decoders for problems that come up when you bring up a connected device: it crashes, it does not get on the network, or TLS fails.</p>
+
+<h2 id="privacy">Your data stays in your browser</h2>
+<p>The decoders are JavaScript that runs on your computer. Logs, certificates and keys are not uploaded or stored on a server. There are no accounts, cookies, analytics or ads.</p>
+<p>You do not have to take this on trust:</p>
+<ul>
+  <li>Open the network tab of your browser's developer tools, then paste something. No request is sent.</li>
+  <li>Load a page, disconnect from the network, and use it. It still works.</li>
+  <li>Each page has a Content Security Policy with <code>connect-src 'none'</code>, which tells the browser to block background requests.</li>
+</ul>
+<p>When you follow the link from the home page to a decoder, your text is passed along in this browser tab's session storage and deleted as soon as the decoder opens. The hosting provider can see ordinary page visits, as with any website.</p>
+
+<h2 id="accuracy">How results are checked</h2>
+<ul>
+  <li><strong>Crash decoder:</strong> small test programs cause real faults on emulated Cortex-M3, M4 and M33 cores. The decoder must name each one correctly and find the right function. Bit positions are compared with Arm's CMSIS headers.</li>
+  <li><strong>Modem decoder:</strong> cause names and error numbers are compared with the tables in Wireshark and ModemManager. Timers and signal values follow 3GPP and Nordic documentation.</li>
+  <li><strong>Certificate checker:</strong> every field is compared with OpenSSL results for more than 200 certificates, including public root certificates.</li>
+</ul>
+<p>A decoder explains what the log says. It cannot see your code, so treat the suggestions as places to look first.</p>
+
+<h2 id="report">Report a wrong result</h2>
+<p>Open an <a href="https://github.com/haseebzaib/decodebench/issues">issue on GitHub</a> with the shortest input that shows the problem. Remove serial numbers, IMEIs and keys first, because issues are public. The source code is in the same place.</p>

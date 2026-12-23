@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>AT command decoder for LTE-M and NB-IoT: CEREG, PSM, eDRX, CESQ</title>
+<meta name="description" content="Paste a cellular modem log and see why it does not connect. Decodes CEREG status, reject causes, PSM and eDRX timers, RSRP and CME errors.">
+<meta property="og:title" content="AT command decoder for LTE-M and NB-IoT: CEREG, PSM, eDRX, CESQ">
+<meta property="og:description" content="Paste a cellular modem log and see why it does not connect. Decodes CEREG status, reject causes, PSM and eDRX timers, RSRP and CME errors.">
+<meta property="og:type" content="website">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/site.css">
+<script type="module" src="../js/page-modem.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 58 14" aria-hidden="true"><rect x="0.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="7.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="14.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="21.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="30.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="37.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="44.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="51.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/></svg>DecodeBench</a>
+<nav aria-label="Main"><a href="../hardfault-decoder/">HardFault</a> <a href="../at-command-decoder/" aria-current="page">Modem log</a> <a href="../certificate-checker/">Certificate</a> <a href="../about/">About</a></nav>
+</div></header>
+<main id="main"><div class="wrap">
+<h1>AT command decoder</h1>
+<p class="lead">Paste a cellular modem log to see whether it connected, why it was rejected, and which power-saving timers the network granted.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Modem log</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="+CEREG: 5,3,,,,0,15&#10;+CESQ: 99,99,255,255,20,38"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="rejected">rejected by network</button> <button type="button" data-sample="psm">PSM and eDRX</button> <button type="button" data-sample="error">SIM error</button></div>
+    <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out" id="out" aria-live="polite"><p class="empty">The connection status appears here once you paste a log.</p></div>
+</div>
+
+<h2>Get a useful log</h2>
+<p>Send these before the modem attaches. The first shows error numbers, and the second adds the reject cause and the granted PSM timers to every registration message.</p>
+<pre>AT+CMEE=1
+AT+CEREG=5
+AT+CFUN=1</pre>
+<p>If the modem refuses <code>AT+CEREG=5</code>, try 4 or 3. After it has attached, <code>AT+CESQ</code> gives the signal level.</p>
+
+<h2 id="stat">CEREG status values</h2>
+<div class="tablewrap"><table><thead><tr><th scope="col">Status</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td>0</td><td>not registered, not searching</td></tr>
+<tr><td>1</td><td>registered, home network</td></tr>
+<tr><td>2</td><td>not registered, searching</td></tr>
+<tr><td>3</td><td>registration denied</td></tr>
+<tr><td>4</td><td>unknown, for example out of coverage</td></tr>
+<tr><td>5</td><td>registered, roaming</td></tr>
+<tr><td>90</td><td>not registered because of a SIM failure (Nordic)</td></tr>
+</tbody></table></div>
+<p><code>+CEREG: 5,1</code> and <code>+CEREG: 1</code> can mean the same. The reply to <code>AT+CEREG?</code> starts with the reporting mode, so the status is the second number. Messages that the modem sends by itself start with the status.</p>
+
+<h2 id="reject">Reject causes</h2>
+<p>These are EMM causes from 3GPP TS 24.301. The first two columns come from the standard. What to try is general advice, because the exact reason is known only to the operator.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Cause</th><th scope="col">Name in the standard</th><th scope="col">What it means</th><th scope="col">What to try</th></tr></thead><tbody>
+<tr><td>2</td><td>IMSI unknown in HSS</td><td>The operator does not know this SIM.</td><td>Check with the SIM provider that the SIM is activated.</td></tr>
+<tr><td>3</td><td>Illegal UE</td><td>The network refused the SIM. Authentication failed or the SIM is blocked.</td><td>Check the SIM status with the provider, and try the SIM in another device.</td></tr>
+<tr><td>5</td><td>IMEI not accepted</td><td>The network does not accept this device identity.</td><td>Check that the modem has a valid IMEI, and ask the operator if it must be registered.</td></tr>
+<tr><td>6</td><td>Illegal ME</td><td>The network blocked this device, not the SIM.</td><td>Ask the operator whether the IMEI is blocked or needs approval.</td></tr>
+<tr><td>7</td><td>EPS services not allowed</td><td>The SIM plan does not allow LTE data service.</td><td>Ask the provider whether LTE-M or NB-IoT is enabled on the plan.</td></tr>
+<tr><td>8</td><td>EPS services and non-EPS services not allowed</td><td>The SIM is not allowed to use any service on this network.</td><td>Ask the provider to check the subscription.</td></tr>
+<tr><td>9</td><td>UE identity cannot be derived by the network</td><td>The network lost the temporary identity of this device.</td><td>The modem normally attaches again by itself.</td></tr>
+<tr><td>10</td><td>Implicitly detached</td><td>The network dropped the device, usually after it was silent for too long.</td><td>The modem normally attaches again by itself. If it keeps happening, compare your sleep time with the periodic TAU.</td></tr>
+<tr><td>11</td><td>PLMN not allowed</td><td>This SIM may not use this operator.</td><td>Check the roaming agreement. If you force an operator with AT+COPS=1, go back to AT+COPS=0.</td></tr>
+<tr><td>12</td><td>Tracking Area not allowed</td><td>The SIM may not be used in this area.</td><td>Ask the provider about regional restrictions.</td></tr>
+<tr><td>13</td><td>Roaming not allowed in this tracking area</td><td>Roaming is blocked here for this SIM.</td><td>Check that roaming is enabled and that the provider covers this operator.</td></tr>
+<tr><td>14</td><td>EPS services not allowed in this PLMN</td><td>The SIM may not use LTE data on this operator.</td><td>Ask the provider whether it has LTE-M or NB-IoT roaming with this operator.</td></tr>
+<tr><td>15</td><td>No Suitable Cells In tracking area</td><td>The network wants the device to look elsewhere. This is common when the plan or roaming agreement does not include LTE-M or NB-IoT.</td><td>Try the other radio mode, then ask the provider which modes the SIM supports in this country.</td></tr>
+<tr><td>16</td><td>MSC temporarily not reachable</td><td>A voice and SMS part of the network is unavailable.</td><td>Try again later.</td></tr>
+<tr><td>17</td><td>Network failure</td><td>The network had an internal problem.</td><td>Wait, then try again. If it continues, contact the provider.</td></tr>
+<tr><td>18</td><td>CS domain not available</td><td>Voice and SMS service is not available.</td><td>Data may still work. Request a data-only attach if the modem supports it.</td></tr>
+<tr><td>19</td><td>ESM failure</td><td>The data connection was refused during attach.</td><td>Check the APN, the PDN type (IP, IPV6, IPV4V6) and any username or password.</td></tr>
+<tr><td>20</td><td>MAC failure</td><td>The SIM rejected the authentication from the network.</td><td>Try again. If it continues, the SIM may be faulty.</td></tr>
+<tr><td>21</td><td>Synch failure</td><td>The authentication counters of SIM and network do not match.</td><td>The modem normally recovers. If not, contact the provider.</td></tr>
+<tr><td>22</td><td>Congestion</td><td>The network is overloaded.</td><td>Wait before trying again, and add a random delay so that a fleet does not retry together.</td></tr>
+<tr><td>23</td><td>UE security capabilities mismatch</td><td>Device and network disagree about security settings.</td><td>Update the modem firmware.</td></tr>
+<tr><td>24</td><td>Security mode rejected, unspecified</td><td>Security setup failed.</td><td>Try again, then update the modem firmware.</td></tr>
+<tr><td>25</td><td>Not authorized for this CSG</td><td>The cell is private and this SIM is not a member.</td><td>Move to another cell or ask the operator.</td></tr>
+<tr><td>26</td><td>Non-EPS authentication unacceptable</td><td>The SIM type cannot authenticate on LTE.</td><td>Use a USIM instead of an old 2G SIM.</td></tr>
+<tr><td>31</td><td>Redirection to 5GCN required</td><td>The network wants the device to use its 5G core.</td><td>Ask the operator whether LTE-M or NB-IoT is supported here.</td></tr>
+<tr><td>35</td><td>Requested service option not authorized in this PLMN</td><td>The requested service is not allowed on this operator.</td><td>Ask the provider what the plan allows on this operator.</td></tr>
+<tr><td>39</td><td>CS service temporarily not available</td><td>Voice and SMS service is temporarily unavailable.</td><td>Try again later.</td></tr>
+<tr><td>40</td><td>No EPS bearer context activated</td><td>The network has no active data connection for this device.</td><td>Attach again and check the APN.</td></tr>
+<tr><td>42</td><td>Severe network failure</td><td>The network had a serious problem.</td><td>Wait, then try again.</td></tr>
+<tr><td>78</td><td>PLMN not allowed to operate at the present UE location</td><td>The operator may not serve this location.</td><td>Try another operator.</td></tr>
+<tr><td>95</td><td>Semantically incorrect message</td><td>The network did not accept a message from the modem.</td><td>Update the modem firmware.</td></tr>
+<tr><td>96</td><td>Invalid mandatory information</td><td>The network did not accept a message from the modem.</td><td>Update the modem firmware.</td></tr>
+<tr><td>97</td><td>Message type non-existent or not implemented</td><td>The network did not understand a message from the modem.</td><td>Update the modem firmware.</td></tr>
+<tr><td>98</td><td>Message type not compatible with the protocol state</td><td>Modem and network are out of step.</td><td>Restart the modem.</td></tr>
+<tr><td>99</td><td>Information element non-existent or not implemented</td><td>The network did not understand part of a message.</td><td>Check requested options such as PSM and eDRX, then update the modem firmware.</td></tr>
+<tr><td>100</td><td>Conditional IE error</td><td>The network did not accept part of a message.</td><td>Update the modem firmware.</td></tr>
+<tr><td>101</td><td>Message not compatible with the protocol state</td><td>Modem and network are out of step.</td><td>Restart the modem.</td></tr>
+<tr><td>111</td><td>Protocol error, unspecified</td><td>The network reported a general protocol error.</td><td>Try again. If it continues, contact the provider.</td></tr>
+</tbody></table></div>
+
+<h2 id="psm">PSM timers</h2>
+<p>PSM uses two timers, each written as eight bits. The first three bits select the unit and the last five are the count. The same unit bits mean different things in the two timers, which is a common source of mistakes.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Unit bits</th><th scope="col">Periodic TAU (T3412 extended)</th><th scope="col">Active time (T3324)</th></tr></thead><tbody>
+<tr><td><code>000</code></td><td>10 minutes</td><td>2 seconds</td></tr><tr><td><code>001</code></td><td>1 hour</td><td>1 minute</td></tr><tr><td><code>010</code></td><td>10 hours</td><td>6 minutes</td></tr><tr><td><code>011</code></td><td>2 seconds</td><td>not defined</td></tr><tr><td><code>100</code></td><td>30 seconds</td><td>not defined</td></tr><tr><td><code>101</code></td><td>1 minute</td><td>not defined</td></tr><tr><td><code>110</code></td><td>320 hours</td><td>not defined</td></tr><tr><td><code>111</code></td><td>deactivated</td><td>deactivated</td></tr></tbody></table></div>
+<p>For example, <code>00100001</code> is 1 hour as a periodic TAU but 1 minute as an active time.</p>
+
+<h2>What is decoded</h2>
+<p><code>+CEREG</code> <code>+CREG</code> <code>+CGREG</code> <code>+CPSMS</code> <code>+CEDRXS</code> <code>+CEDRXP</code> <code>+CEDRXRDP</code> <code>+CESQ</code> <code>+CSQ</code> <code>+COPS</code> <code>+CGDCONT</code> <code>+CGATT</code> <code>+CGPADDR</code> <code>+CFUN</code> <code>+CPIN</code> <code>+CSCON</code> <code>+CME ERROR</code>, plus <code>%XMONITOR</code> and <code>%CESQ</code> from Nordic and <code>+QCSQ</code> and <code>+QNWINFO</code> from Quectel.</p>
+<p>Other responses are listed as not decoded instead of being guessed. The words for signal strength, such as "good" or "weak", are a rough guide and not part of any standard.</p>
+<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
+</div></main>
+<footer><div class="wrap">
+<p>Found a wrong result? <a href="https://github.com/haseebzaib/decodebench/issues">Report it on GitHub</a>.</p>
+<p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
+</div></footer>
+</body>
+</html>

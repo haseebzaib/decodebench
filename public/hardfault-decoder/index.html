@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>HardFault decoder for Cortex-M: CFSR, HFSR and Zephyr logs</title>
+<meta name="description" content="Paste a HardFault log or a CFSR value and get the cause, what to check, and the addr2line command. For Cortex-M3, M4, M7, M33 and M55.">
+<meta property="og:title" content="HardFault decoder for Cortex-M: CFSR, HFSR and Zephyr logs">
+<meta property="og:description" content="Paste a HardFault log or a CFSR value and get the cause, what to check, and the addr2line command. For Cortex-M3, M4, M7, M33 and M55.">
+<meta property="og:type" content="website">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/site.css">
+<script type="module" src="../js/page-fault.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 58 14" aria-hidden="true"><rect x="0.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="7.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="14.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="21.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="30.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="37.5" y=".5" width="5" height="13" fill="#fff" stroke="#18222d"/><rect x="44.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/><rect x="51.5" y=".5" width="5" height="13" fill="#ffe14d" stroke="#18222d"/></svg>DecodeBench</a>
+<nav aria-label="Main"><a href="../hardfault-decoder/" aria-current="page">HardFault</a> <a href="../at-command-decoder/">Modem log</a> <a href="../certificate-checker/">Certificate</a> <a href="../about/">About</a></nav>
+</div></header>
+<main id="main"><div class="wrap">
+<h1>HardFault decoder</h1>
+<p class="lead">Paste a Cortex-M crash log, a GDB dump of the fault registers, or just a CFSR value.</p>
+<div class="tool">
+  <div class="in">
+    <label for="input">Crash log</label>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="CFSR: 0x00020000&#10;HFSR: 0x40000000&#10;PC: 0x00000000&#10;LR: 0x0800051b"></textarea>
+    <div class="row"><label class="file">Load a file<input type="file" id="file"></label> <button type="button" id="clear">Clear</button></div>
+    <div class="row"><span>Examples:</span> <button type="button" data-sample="zephyr">Zephyr NULL pointer</button> <button type="button" data-sample="bus">bad address</button> <button type="button" data-sample="stack">stack overflow</button> <button type="button" data-sample="div">divide by zero</button></div>
+    <div class="opts">
+      <label for="arch">Core<select id="arch"><option value="auto">Detect from the log</option><option value="v7">Cortex-M3, M4, M7</option><option value="v8">Cortex-M33, M35P, M55, M85</option></select></label>
+      <label for="elf">ELF file name, for the commands<input type="text" id="elf" placeholder="firmware.elf" spellcheck="false"></label>
+    </div>
+    <p class="local">Nothing you paste leaves this page. <a href="../about/#privacy">How to check that</a></p>
+  </div>
+  <div class="out" id="out" aria-live="polite"><p class="empty">The cause appears here once you paste a log.</p></div>
+</div>
+
+<h2 id="get-a-log">No log yet? Print one</h2>
+<p>If your firmware just stops in an endless loop, add this handler. It prints the fault registers in a form you can paste above.</p>
+<ol>
+  <li>Download <a href="../snippets/fault_report.c" download>fault_report.c</a> and add it to your project.</li>
+  <li>Write <code>fault_putc()</code> with a blocking UART write.</li>
+  <li>Remove the existing <code>HardFault_Handler</code>.</li>
+</ol>
+<p>It supports Armv7-M and Armv8-M Mainline cores. It was tested on emulated Cortex-M3, M4 and M33 cores in QEMU, not on every real chip. In Zephyr you do not need it: turn on <code>CONFIG_EXTRA_EXCEPTION_INFO</code> to add CFSR to the normal crash log.</p>
+<p>With a debugger attached, you can read the registers in GDB instead:</p>
+<pre>(gdb) x/5xw 0xE000ED28</pre>
+<p>That prints CFSR, HFSR, DFSR, MMFAR and BFAR in this order. You can paste the output directly.</p>
+
+<h2 id="cfsr">CFSR bits</h2>
+<p>The Configurable Fault Status Register is at <code>0xE000ED28</code>. It combines three smaller registers: MMFSR in bits 0 to 7, BFSR in bits 8 to 15, and UFSR in bits 16 to 31.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Bit</th><th scope="col">Name</th><th scope="col">CFSR value</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td>0</td><td><code>IACCVIOL</code></td><td><code>0x00000001</code></td><td>Instruction fetch from a location the MPU or default memory map does not allow</td></tr>
+<tr><td>1</td><td><code>DACCVIOL</code></td><td><code>0x00000002</code></td><td>Data read or write the MPU does not allow</td></tr>
+<tr><td>3</td><td><code>MUNSTKERR</code></td><td><code>0x00000008</code></td><td>MPU violation while restoring registers on exception return</td></tr>
+<tr><td>4</td><td><code>MSTKERR</code></td><td><code>0x00000010</code></td><td>MPU violation while saving registers on exception entry</td></tr>
+<tr><td>5</td><td><code>MLSPERR</code></td><td><code>0x00000020</code></td><td>MPU violation during lazy saving of floating-point registers</td></tr>
+<tr><td>7</td><td><code>MMARVALID</code></td><td><code>0x00000080</code></td><td>MMFAR holds the address that caused the fault</td></tr>
+<tr><td>8</td><td><code>IBUSERR</code></td><td><code>0x00000100</code></td><td>Bus error on an instruction fetch</td></tr>
+<tr><td>9</td><td><code>PRECISERR</code></td><td><code>0x00000200</code></td><td>Bus error on a data access; the stacked PC points to the instruction</td></tr>
+<tr><td>10</td><td><code>IMPRECISERR</code></td><td><code>0x00000400</code></td><td>Bus error on a data access; the stacked PC is not the instruction that caused it</td></tr>
+<tr><td>11</td><td><code>UNSTKERR</code></td><td><code>0x00000800</code></td><td>Bus error while restoring registers on exception return</td></tr>
+<tr><td>12</td><td><code>STKERR</code></td><td><code>0x00001000</code></td><td>Bus error while saving registers on exception entry</td></tr>
+<tr><td>13</td><td><code>LSPERR</code></td><td><code>0x00002000</code></td><td>Bus error during lazy saving of floating-point registers</td></tr>
+<tr><td>15</td><td><code>BFARVALID</code></td><td><code>0x00008000</code></td><td>BFAR holds the address that caused the fault</td></tr>
+<tr><td>16</td><td><code>UNDEFINSTR</code></td><td><code>0x00010000</code></td><td>The CPU tried to run an undefined instruction</td></tr>
+<tr><td>17</td><td><code>INVSTATE</code></td><td><code>0x00020000</code></td><td>The CPU tried to run code with the Thumb bit clear</td></tr>
+<tr><td>18</td><td><code>INVPC</code></td><td><code>0x00040000</code></td><td>Exception return with an invalid EXC_RETURN value</td></tr>
+<tr><td>19</td><td><code>NOCP</code></td><td><code>0x00080000</code></td><td>Coprocessor or FPU instruction while that unit is disabled or absent</td></tr>
+<tr><td>20</td><td><code>STKOF</code></td><td><code>0x00100000</code></td><td>Stack pointer went below its limit register (Armv8-M only)</td></tr>
+<tr><td>24</td><td><code>UNALIGNED</code></td><td><code>0x01000000</code></td><td>Unaligned memory access</td></tr>
+<tr><td>25</td><td><code>DIVBYZERO</code></td><td><code>0x02000000</code></td><td>SDIV or UDIV with a divisor of zero</td></tr>
+</tbody></table></div>
+
+<h2 id="hfsr">HFSR bits</h2>
+<p>The HardFault Status Register is at <code>0xE000ED2C</code>. A value of <code>0x40000000</code> is the most common one. It only says that another fault was escalated, so look at CFSR for the reason.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Bit</th><th scope="col">Name</th><th scope="col">HFSR value</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td>1</td><td><code>VECTTBL</code></td><td><code>0x00000002</code></td><td>Bus error while reading the vector table</td></tr>
+<tr><td>30</td><td><code>FORCED</code></td><td><code>0x40000000</code></td><td>Another fault was escalated to HardFault</td></tr>
+<tr><td>31</td><td><code>DEBUGEVT</code></td><td><code>0x80000000</code></td><td>Debug event (usually BKPT) with no debugger attached</td></tr>
+</tbody></table></div>
+
+<h2>Common questions</h2>
+<h3>Why does addr2line show the line after the fault?</h3>
+<p>That is usual for LR, because it holds the address to return to. The LR command above steps back into the call itself. For an imprecise bus error, the PC is also later than the real cause.</p>
+<h3>Why is BFAR or MMFAR ignored?</h3>
+<p>They hold a useful address only while BFARVALID or MMARVALID is set. Otherwise the value is left over from something else.</p>
+<h3>Does it work for Cortex-M0, M0+ or M23?</h3>
+<p>No. Those cores do not have CFSR or HFSR. You can still look up the saved PC with addr2line.</p>
+<h3>Where do the bit meanings come from?</h3>
+<p>The positions are checked by an automatic test against Arm's CMSIS header files. The descriptions follow the Armv7-M and Armv8-M reference manuals.</p>
+<noscript><p class="err">The decoders need JavaScript, because they run in your browser and not on a server.</p></noscript>
+</div></main>
+<footer><div class="wrap">
+<p>Found a wrong result? <a href="https://github.com/haseebzaib/decodebench/issues">Report it on GitHub</a>.</p>
+<p>Not affiliated with Arm, Nordic Semiconductor, Quectel or the Zephyr Project.</p>
+</div></footer>
+</body>
+</html>
